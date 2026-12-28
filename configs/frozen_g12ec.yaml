@@ -1,0 +1,71 @@
+{
+  "status": "DRAFT",
+  "protocol_path": "PROTOCOL.md",
+  "dataset": {
+    "name": "G12EC",
+    "physionet_project": "challenge-2021/1.0.3/training/georgia",
+    "expected_records": 10344,
+    "allow_retuning": false,
+    "single_pass_only": true
+  },
+  "signal": {
+    "leads": ["I", "II", "V1", "V2", "V3", "V4", "V5", "V6"],
+    "sampling_rate_hz": 250,
+    "expected_samples": 2500,
+    "units": "mV",
+    "per_record_zscore": false
+  },
+  "classes": {
+    "primary": ["AF", "SB", "STach", "1AVB", "LBBB", "RBBB"],
+    "descriptive": ["NSR", "AFL"],
+    "exclude_incomplete_bbb": true
+  },
+  "paired_draws": {
+    "pool_fraction": 0.5,
+    "seed": 42,
+    "budgets": [256, 1024, "pool"],
+    "replicates": {
+      "256": 5,
+      "1024": 5,
+      "pool": 3
+    }
+  },
+  "source_checkpoints": {
+    "xresnet1d101_sha256": "TBD_AFTER_PHASE2",
+    "ecg_jepa_ft_sha256": "TBD_AFTER_PHASE2",
+    "ecg_jepa_ssl_sha256": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+  },
+  "frozen_adaptation_hyperparameters": {
+    "L1_inductive_unlabeled_pool": true,
+    "L1_adabn_batch_size": 128,
+    "L2_bcts_l2_reg": "TBD_AFTER_PHASE3",
+    "L3_linear_epochs_256": "TBD_AFTER_PHASE3",
+    "L3_linear_epochs_1024": "TBD_AFTER_PHASE3",
+    "L3_linear_epochs_pool": "TBD_AFTER_PHASE3",
+    "L3_linear_lr": "TBD_AFTER_PHASE3",
+    "L3_linear_weight_decay": "TBD_AFTER_PHASE3",
+    "L4_lora_r": "TBD_AFTER_PHASE3",
+    "L4_lora_alpha": "TBD_AFTER_PHASE3",
+    "L4_lora_dropout": "TBD_AFTER_PHASE3",
+    "L4_lora_target_modules": ["qkv", "proj"],
+    "L4_lora_lr": "TBD_AFTER_PHASE3",
+    "L4_lora_weight_decay": "TBD_AFTER_PHASE3",
+    "L4_lora_epochs_256": "TBD_AFTER_PHASE3",
+    "L4_lora_epochs_1024": "TBD_AFTER_PHASE3",
+    "L4_lora_epochs_pool": "TBD_AFTER_PHASE3",
+    "L4_merge_fp32_tol": 0.0001,
+    "L5_full_ft_pool_only": true,
+    "L5_xresnet_epochs": "TBD_AFTER_PHASE3",
+    "L5_xresnet_lr": "TBD_AFTER_PHASE3",
+    "L5_jepa_epochs": "TBD_AFTER_PHASE3",
+    "L5_jepa_lr": "TBD_AFTER_PHASE3",
+    "L5_jepa_encoder_lr": "TBD_AFTER_PHASE3"
+  },
+  "inference": {
+    "bootstrap_replicates": 1000,
+    "bootstrap_seed": 42,
+    "fwer_adjustment": "holm_bonferroni",
+    "h4_non_inferiority_margin_auroc": 0.01,
+    "sensitivity_slices": ["age_ge_18", "has_rhythm_label_eq_1"]
+  }
+}
