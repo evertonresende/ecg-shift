@@ -10,6 +10,7 @@ import wfdb
 
 from ecg_shift.constants import CANONICAL_12_LEADS, INDEPENDENT_8_LEADS
 from ecg_shift.data.wfdb_io import (
+    check_signal_quality,
     normalize_lead_name,
     read_ecg_record,
     reorder_leads,
@@ -369,3 +370,73 @@ def test_flac_516_roundtrip_bit_exact_and_missing_mask(tmp_path: Path) -> None:
     # Reject in-place roundtrip that would overwrite the source header.
     with pytest.raises(ValueError, match="in-place overwrite"):
         roundtrip_flac_516(src_stem, src_stem)
+
+
+def test_check_signal_quality_flags_zero_leads_nan_and_masked() -> None:
+    """Detect clean signals, JS11400-style zeroed precordials, NaN, and masks."""
+    rng = np.random.default_rng(123)
+    clean = rng.normal(0.0, 0.2, size=(12, 2500)).astype(np.float32)
+
+    ok_report = check_signal_quality(clean, CANONICAL_12_LEADS)
+    assert ok_report.is_valid is True
+    assert ok_report.non_finite_leads == ()
+    assert ok_report.flat_or_zero_leads == ()
+    assert ok_report.nan_count == 0
+    assert ok_report.inf_count == 0
+    assert ok_report.masked_count == 0
+
+    # Simulate JS11400 (Ningbo) with V1 through V6 identically zero.
+    zero_precordials = clean.copy()
+    zero_precordials[6:, :] = 0.0
+    zero_report = check_signal_quality(zero_precordials, CANONICAL_12_LEADS)
+    assert zero_report.is_valid is False
+    assert zero_report.flat_or_zero_leads == ("V1", "V2", "V3", "V4", "V5", "V6")
+    assert zero_report.non_finite_leads == ()
+
+    # Simulate MIMIC-IV-ECG NaN sample and Inf sample.
+    bad_nf = clean.copy()
+    bad_nf[1, 10] = np.nan
+    bad_nf[2, 20] = np.inf
+    nf_report = check_signal_quality(bad_nf, CANONICAL_12_LEADS)
+    assert nf_report.is_valid is False
+    assert nf_report.non_finite_leads == ("II", "III")
+    assert nf_report.nan_count == 1
+    assert nf_report.inf_count == 1
+
+    # Masked array with finite missing samples: masked_count and nan_count stay disjoint.
+    mask = np.zeros_like(clean, dtype=bool)
+    mask[0, 0:5] = True
+    masked_report = check_signal_quality(
+        np.ma.array(clean, mask=mask), CANONICAL_12_LEADS
+    )
+    assert masked_report.is_valid is False
+    assert masked_report.masked_count == 5
+    assert masked_report.nan_count == 0
+    assert masked_report.inf_count == 0
+    assert masked_report.non_finite_leads == ("I",)
+    assert masked_report.flat_or_zero_leads == ()
+
+    # Lead with 1 NaN and remaining samples all zero must flag BOTH non-finite and flat.
+    nan_plus_zero = clean.copy()
+    nan_plus_zero[3, :] = 0.0
+    nan_plus_zero[3, 0] = np.nan
+    both_report = check_signal_quality(nan_plus_zero, CANONICAL_12_LEADS)
+    assert both_report.is_valid is False
+    assert both_report.non_finite_leads == ("aVR",)
+    assert both_report.flat_or_zero_leads == ("aVR",)
+
+    # Exact constant 0.3 with flatline_std_eps=0.0 must still be flagged (rounding safe).
+    const_03 = clean.astype(np.float64)
+    const_03[4, :] = 0.3
+    const_report = check_signal_quality(
+        const_03, CANONICAL_12_LEADS, flatline_std_eps=0.0
+    )
+    assert const_report.is_valid is False
+    assert const_report.flat_or_zero_leads == ("aVL",)
+
+    with pytest.raises(ValueError, match="zero channels"):
+        check_signal_quality(np.zeros((0, 10), dtype=np.float32), ())
+    with pytest.raises(ValueError, match="at least 2 samples"):
+        check_signal_quality(np.zeros((12, 1), dtype=np.float32), CANONICAL_12_LEADS)
+    with pytest.raises(ValueError, match="at least 2 samples"):
+        check_signal_quality(np.zeros((12, 0), dtype=np.float32), CANONICAL_12_LEADS)

@@ -59,6 +59,18 @@ class ECGSignalRecord:
 
 
 @dataclass(frozen=True)
+class SignalQualityReport:
+    """Basic per-record signal integrity audit for NaN, Inf, and flat/zero leads."""
+
+    is_valid: bool
+    non_finite_leads: tuple[str, ...]
+    flat_or_zero_leads: tuple[str, ...]
+    nan_count: int
+    inf_count: int
+    masked_count: int
+
+
+@dataclass(frozen=True)
 class FlacRoundtripResult:
     """Validation and throughput summary for a wfdb v7 FLAC format 516 roundtrip."""
 
@@ -190,6 +202,89 @@ def reorder_leads(
 
     reordered = np.take(signal, indices, axis=axis)
     return np.ascontiguousarray(reordered), canonical_names
+
+
+def check_signal_quality(
+    signal_ct: np.ndarray,
+    lead_names: Sequence[str],
+    *,
+    flatline_std_eps: float = 1e-6,
+) -> SignalQualityReport:
+    """Flag NaN, Inf, masked samples, and all-zero or flatline ECG leads."""
+    if signal_ct.ndim != 2:
+        raise ValueError(
+            f"Expected 2D channels-first array (C, T), got shape {signal_ct.shape}"
+        )
+    if signal_ct.shape[0] == 0:
+        raise ValueError("Cannot run signal quality check with zero channels (C == 0)")
+    if signal_ct.shape[0] != len(lead_names):
+        raise ValueError(
+            f"Channel count ({signal_ct.shape[0]}) does not match "
+            f"len(lead_names) ({len(lead_names)})"
+        )
+    if signal_ct.shape[1] < 2:
+        raise ValueError(
+            "Signal quality check requires at least 2 samples per lead, "
+            f"got T={signal_ct.shape[1]}"
+        )
+    if not math.isfinite(flatline_std_eps) or flatline_std_eps < 0.0:
+        raise ValueError(
+            f"flatline_std_eps must be finite and >= 0, got {flatline_std_eps}"
+        )
+
+    if np.ma.isMaskedArray(signal_ct):
+        mask = np.broadcast_to(np.ma.getmaskarray(signal_ct), signal_ct.shape).astype(
+            bool, copy=False
+        )
+        data = np.asarray(signal_ct.data, dtype=np.float64)
+    else:
+        mask = np.zeros(signal_ct.shape, dtype=bool)
+        data = np.asarray(signal_ct, dtype=np.float64)
+
+    unmasked = ~mask
+    masked_count = int(mask.sum())
+    nan_mask = unmasked & np.isnan(data)
+    inf_mask = unmasked & np.isinf(data)
+    nan_count = int(nan_mask.sum())
+    inf_count = int(inf_mask.sum())
+
+    non_finite_leads: list[str] = []
+    flat_or_zero_leads: list[str] = []
+    for idx, lead in enumerate(lead_names):
+        row_mask = mask[idx]
+        row_data = data[idx]
+        row_valid = (~row_mask) & np.isfinite(row_data)
+        if not row_valid.all():
+            non_finite_leads.append(lead)
+
+        finite_vals = row_data[row_valid]
+        if finite_vals.size < 2:
+            flat_or_zero_leads.append(lead)
+            continue
+
+        if float(finite_vals.min()) == float(finite_vals.max()):
+            flat_or_zero_leads.append(lead)
+            continue
+
+        centered = finite_vals - finite_vals[0]
+        std_val = float(np.std(centered))
+        if not math.isfinite(std_val) or std_val <= flatline_std_eps:
+            flat_or_zero_leads.append(lead)
+
+    is_valid = (
+        masked_count == 0
+        and nan_count == 0
+        and inf_count == 0
+        and not flat_or_zero_leads
+    )
+    return SignalQualityReport(
+        is_valid=is_valid,
+        non_finite_leads=tuple(non_finite_leads),
+        flat_or_zero_leads=tuple(flat_or_zero_leads),
+        nan_count=nan_count,
+        inf_count=inf_count,
+        masked_count=masked_count,
+    )
 
 
 def resample_ecg(
@@ -502,6 +597,8 @@ __all__ = [
     "LEAD_NAME_ALIASES",
     "ECGSignalRecord",
     "FlacRoundtripResult",
+    "SignalQualityReport",
+    "check_signal_quality",
     "normalize_lead_name",
     "read_ecg_record",
     "reorder_leads",
