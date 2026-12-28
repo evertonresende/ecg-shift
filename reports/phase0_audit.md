@@ -31,7 +31,7 @@ Research and engineering benchmark only. Not a medical device.
    records >3x flank median, max 130.9x), low-frequency baseline drift
    (median 2.53% power in 0 to 0.5 Hz, max 47.6%), and higher 70 to 150 Hz
    power than `PTB-XL` and `G12EC`.
-5. **Major label-policy findings (require decision before Phase 1/2):**
+5. **Major label-policy findings (resolved and encoded in Phase 0):**
    - **Ningbo `AF` vs. `AFL` coding collapse in `ecg-arrhythmia 1.0.0`:** In
      `JS00001..JS10646` (Chapman-Shaoxing; 10,646 records in Challenge 2021,
      n=454 sampled headers in `ecg-arrhythmia 1.0.0`), `AF` (`164889003`)
@@ -70,7 +70,7 @@ Inspected directly from GitHub commit `d937ad2c2c8a1e22856ce7e4a23a30f84a71217c`
 | Paper | `arXiv:2410.08559v5` | CC BY 4.0 | Verified on arXiv abstract page. |
 | Pretraining corpus 1 | PhysioNet `ecg-arrhythmia 1.0.0` (`LICENSE.txt`) | CC BY 4.0 | 43,240 valid 10 s records used in pretraining. |
 | Pretraining corpus 2 | Zenodo `10.5281/zenodo.4916206` (`CODE-15%`) | CC BY 4.0 | 130,900 valid 10 s records used in pretraining. |
-| Published checkpoint | `multiblock_epoch100.pth` (Drive ID `1gMOT4xjQQg0GZkY1iE6NuDzua4ALw00l`) | Distributed via MIT repo README (no separate checkpoint license file) | Pretrained on Chapman-Ningbo + CODE-15% only (`shao+code15` in `downstream_tasks/finetuning.py:250`). The MIMIC-IV-ECG scaling experiment in Appendix A.1 is separate and not the released checkpoint. |
+| Published checkpoint | `multiblock_epoch100.pth` (Drive ID `1gMOT4xjQQg0GZkY1iE6NuDzua4ALw00l`, `341,551,405` bytes, SHA-256 `61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`) | Distributed via MIT repo README (no separate checkpoint license file) | Pretrained on Chapman-Ningbo + CODE-15% only (`shao+code15` in `downstream_tasks/finetuning.py:250`). Binary zip/pickle opcode inspection (`pickletools.genops`, no pickle execution) confirmed exact 1:1 keys and shapes with `ECGJEPAEncoder` including `qkv_bias=False`. The MIMIC-IV-ECG scaling experiment in Appendix A.1 is separate and not the released checkpoint. |
 
 Compatibility verdict: Compatible with open Hugging Face release of downstream
 fine-tuned/adapted checkpoints under MIT + CC BY 4.0 attribution. We document
@@ -294,29 +294,45 @@ Cross-site rhythm coverage and conflicts measured directly on headers:
 - **`Chapman-Ningbo` (`n=2,000` `.hea`):** Rhythm coverage = **99.85%** (1,997/2,000). Conflicts: `NSR + AF = 0`, `NSR + AFL = 2`, `AF + AFL = 0`, `SB + STach = 0`.
 - **`G12EC` (`n=219` `.hea`):** Rhythm coverage = **51.14%** (112/219). Conflicts: `0` across all tracked pairs (`NSR+AF`, `NSR+AFL`, `AF+AFL`, `SB+STach`).
 
-### 5.3 Critical Methodological Decisions Triggered by Phase 0
+### 5.3 Resolved Phase 0 Protocol Decisions (Implemented in Code and Docs)
 
-1. **Handling Ningbo `AF`/`AFL` in `Chapman-Ningbo`:** Confirmed directly in
-   `ecg-arrhythmia 1.0.0` headers (`JS10647..JS45551`): Ningbo has 0 `AF`
-   (`164889003`) labels and 7,615 `AFL` (`164890007`) labels (~21.8%). Before
-   building Phase 1 cohort manifests, we need an explicit decision on whether
-   to: (a) restrict `AF` evaluation/adaptation in development to
-   Chapman-Shaoxing (`JS00001..JS10646`, 10,646 records with valid `AF` and
-   `AFL` labels) while masking `AF` on Ningbo, (b) use Chapman-Shaoxing alone
-   as the primary development cohort and keep Ningbo as a separate label-shift
-   case study, or (c) evaluate a merged `AF/AFL` sensitivity endpoint alongside
-   the 6 primary classes.
-2. **PTB-XL label parser rule:** Always check key membership (`code in scp_codes`)
-   rather than `likelihood > 0` for rhythm classes (`AFIB`, `SBRAD`, `STACH`,
-   `SR`, `AFLT`), while optionally verifying diagnostic likelihoods (`>= 50`
-   leaves 98.7% to 100% of `1AVB`/`CLBBB`/`CRBBB`/`IRBBB`/`ILBBB` intact:
-   `ILBBB` 76/77 = 98.70%, `1AVB` 790/793 = 99.62%, `IRBBB` 1,115/1,118 =
-   99.73%, `CRBBB` 540/541 = 99.82%, `CLBBB` 536/536 = 100.0%).
-3. **SNOMED union for bundle branch blocks:** Map `{164909002, 733534002} -> LBBB`
-   and `{59118001, 713427006} -> RBBB`, and keep `IRBBB` (`713426002`) and
-   `ILBBB` (`251120003`) as explicit diagnostic columns to measure whether
-   source-trained `RBBB`/`LBBB` classifiers fire on incomplete blocks across
-   hospitals.
-4. **Zero-lead and missing-sample QA gate:** Exclude or flag records with
-   all-zero required leads (such as `JS11400` in Ningbo) or `NaN` samples
-   (such as 1/40 in MIMIC-IV-ECG) in Phase 1 manifests before resampling.
+1. **Handling Ningbo `AF`/`AFL` in `Chapman-Ningbo` (Resolved):** Confirmed
+   directly in `ecg-arrhythmia 1.0.0` headers (`JS10647..JS45551`): Ningbo has
+   0 `AF` (`164889003`) labels and 7,615 `AFL` (`164890007`) labels (~21.8%).
+   Adopted protocol:
+   - Use **Chapman-Shaoxing (`JS00001..JS10646`, ~10,646 records; exact
+     `ecg-arrhythmia 1.0.0` count finalized by the Phase 1 full manifest)** as
+     the primary development cohort for the `L0` to `L5` adaptation ladder
+     across all 6 primary classes so label budget `N` stays strictly equal
+     across classes.
+   - Keep **Ningbo (`JS10647..JS45551`)** as a separate label-policy shift
+     diagnostic cohort where `parse_snomed_labels(..., cohort_subset="ningbo")`
+     explicitly masks `AF` (`primary["AF"] = None`, `primary_mask["AF"] = False`)
+     while evaluating the 5 valid primary classes plus the `AF_or_AFL`
+     sensitivity endpoint.
+2. **PTB-XL label parser rule (Resolved):** Implemented in
+   `src/ecg_shift/cohort/labels.py:parse_ptbxl_labels`. Rhythm classes (`AFIB`,
+   `SBRAD`, `STACH`, `SR`, `AFLT`) are parsed strictly by key membership
+   (`code in scp_codes`), while diagnostic likelihood filtering remains
+   configurable (`min_diagnostic_likelihood >= 0`; at `>= 50`, 98.7% to 100% of
+   `1AVB`/`CLBBB`/`CRBBB`/`IRBBB`/`ILBBB` remain intact: `ILBBB` 76/77 =
+   98.70%, `1AVB` 790/793 = 99.62%, `IRBBB` 1,115/1,118 = 99.73%, `CRBBB`
+   540/541 = 99.82%, `CLBBB` 536/536 = 100.0%).
+3. **SNOMED union for bundle branch blocks (Resolved):** Implemented in
+   `src/ecg_shift/cohort/labels.py:parse_snomed_labels`: maps
+   `{164909002, 733534002} -> LBBB` and `{59118001, 713427006} -> RBBB`, while
+   retaining `irbbb` (`713426002`), `ilbbb` (`251120003`), and
+   `has_rhythm_label` as explicit audit columns.
+4. **Zero-lead, missing-sample, age, and RR sentinel QA gates (Resolved):**
+   Implemented `check_signal_quality` in `src/ecg_shift/data/wfdb_io.py` (flags
+   all-zero/flatline leads like `JS11400` and `NaN`/`Inf`/masked samples like
+   1/40 MIMIC-IV-ECG records) plus `sanitize_age` (`>= 90` and `300` top-coded)
+   and `sanitize_mimic_rr_interval` (`29999`, `32767`, `65535` removed) in
+   `src/ecg_shift/cohort/labels.py`.
+5. **Checkpoint integrity and attribution governance (Resolved):** Pinned exact
+   `multiblock_epoch100.pth` SHA-256
+   (`61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`,
+   `341,551,405` bytes) in `src/ecg_shift/models/ecg_jepa.py`,
+   `scripts/colab_bootstrap.sh`, and `notebooks/00_colab_phase0_t4_check.ipynb`
+   with pre-load verification before `torch.load`, and documented the full MIT
+   + CC BY 4.0 attribution chain in `README.md`.

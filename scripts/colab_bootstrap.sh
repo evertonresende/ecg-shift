@@ -14,7 +14,8 @@ GDRIVE_FILE_ID="1gMOT4xjQQg0GZkY1iE6NuDzua4ALw00l"
 GDRIVE_URL="https://drive.google.com/uc?id=${GDRIVE_FILE_ID}"
 LOCAL_CKPT="${ECG_JEPA_CKPT_PATH:-${LOCAL_STAGE}/weights/${CKPT_FILENAME}}"
 DRIVE_CKPT="${DRIVE_ROOT}/weights/${CKPT_FILENAME}"
-EXPECTED_SHA256="${ECG_JEPA_EXPECTED_SHA256:-}"
+DEFAULT_SHA256="61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+EXPECTED_SHA256="${ECG_JEPA_EXPECTED_SHA256:-${DEFAULT_SHA256}}"
 SKIP_DOWNLOAD="${SKIP_GDRIVE_DOWNLOAD:-0}"
 RUN_GPU_CHECK="${RUN_GPU_CHECK:-1}"
 
@@ -83,11 +84,13 @@ verify_checkpoint() {
   fi
   local actual_sha
   actual_sha=$(sha256sum "${ckpt_file}" | awk '{print $1}')
-  echo "[ecg-shift] Checkpoint verified (${ckpt_bytes} bytes, sha256=${actual_sha})"
-  if [[ -n "${EXPECTED_SHA256}" && "${actual_sha}" != "${EXPECTED_SHA256}" ]]; then
-    echo "[ecg-shift] ERROR: SHA-256 mismatch (expected ${EXPECTED_SHA256}, got ${actual_sha})"
+  local expected_sha
+  expected_sha=$(printf '%s' "${EXPECTED_SHA256}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+  if [[ -n "${expected_sha}" && "${actual_sha}" != "${expected_sha}" ]]; then
+    echo "[ecg-shift] ERROR: SHA-256 mismatch (expected ${expected_sha}, got ${actual_sha})"
     return 1
   fi
+  echo "[ecg-shift] Checkpoint verified (${ckpt_bytes} bytes, sha256=${actual_sha})"
 }
 
 if [[ "${SKIP_DOWNLOAD}" != "1" ]]; then
@@ -96,8 +99,12 @@ if [[ "${SKIP_DOWNLOAD}" != "1" ]]; then
     verify_checkpoint "${LOCAL_CKPT}"
   elif [[ -f "${DRIVE_CKPT}" ]]; then
     echo "[ecg-shift] Copying cached checkpoint from Drive to local NVMe..."
+    rm -f "${LOCAL_CKPT}.part"
     cp "${DRIVE_CKPT}" "${LOCAL_CKPT}.part"
-    verify_checkpoint "${LOCAL_CKPT}.part"
+    if ! verify_checkpoint "${LOCAL_CKPT}.part"; then
+      rm -f "${LOCAL_CKPT}.part"
+      exit 1
+    fi
     mv "${LOCAL_CKPT}.part" "${LOCAL_CKPT}"
   else
     echo "[ecg-shift] Downloading ${CKPT_FILENAME} from Google Drive..."
@@ -119,7 +126,7 @@ fi
 
 if [[ "${RUN_GPU_CHECK}" == "1" ]]; then
   echo "[ecg-shift] Running Phase 0 model and LoRA smoke check..."
-  ECG_JEPA_CKPT="${LOCAL_CKPT}" "${PYTHON_BIN}" - <<'PY'
+  ECG_JEPA_CKPT="${LOCAL_CKPT}" ECG_JEPA_EXPECTED_SHA256="${EXPECTED_SHA256}" "${PYTHON_BIN}" - <<'PY'
 import os
 from pathlib import Path
 
@@ -130,6 +137,7 @@ from torch import nn
 
 from ecg_shift.models import (
     ECG_JEPA_LORA_ATTN_TARGETS,
+    ECG_JEPA_MULTIBLOCK_SHA256,
     ECGJEPAForClassification,
     XResNet1D101,
     apply_ecg_jepa_lora,
@@ -151,7 +159,13 @@ ckpt_path = Path(os.environ["ECG_JEPA_CKPT"])
 if not ckpt_path.is_file():
     raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
 
-encoder = load_ecg_jepa_encoder(ckpt_path, map_location="cpu", strict=True)
+expected_sha = os.environ.get("ECG_JEPA_EXPECTED_SHA256") or ECG_JEPA_MULTIBLOCK_SHA256
+encoder = load_ecg_jepa_encoder(
+    ckpt_path,
+    map_location="cpu",
+    strict=True,
+    expected_sha256=expected_sha,
+)
 linear_names = [
     name
     for name, mod in encoder.named_modules()

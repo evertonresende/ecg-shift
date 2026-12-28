@@ -7,6 +7,9 @@ Matches the checkpoint structure of ``multiblock_epoch100.pth`` from
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +34,11 @@ ECG_JEPA_UPSTREAM_COMMIT: str = "d937ad2c2c8a1e22856ce7e4a23a30f84a71217c"
 ECG_JEPA_UPSTREAM_LICENSE: str = "MIT"
 ECG_JEPA_MULTIBLOCK_GDRIVE_ID: str = "1gMOT4xjQQg0GZkY1iE6NuDzua4ALw00l"
 ECG_JEPA_MULTIBLOCK_FILENAME: str = "multiblock_epoch100.pth"
+ECG_JEPA_MULTIBLOCK_SIZE_BYTES: int = 341_551_405
+ECG_JEPA_MULTIBLOCK_SHA256: str = (
+    "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+)
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 ECG_JEPA_EXPECTED_LEADS: tuple[str, ...] = INDEPENDENT_8_LEADS
 ECG_JEPA_SAMPLING_RATE_HZ: int = DEFAULT_SAMPLING_RATE_HZ
@@ -151,6 +159,47 @@ def expected_encoder_linear_names(
             ]
         )
     return names
+
+
+def _normalize_sha256(expected_sha256: str) -> str:
+    if not isinstance(expected_sha256, str):
+        raise TypeError(
+            f"expected_sha256 must be a 64-char hex str, "
+            f"got {type(expected_sha256).__name__}"
+        )
+    normalized = expected_sha256.strip().lower()
+    if _SHA256_HEX_RE.match(normalized) is None:
+        raise ValueError(
+            f"expected_sha256 must be a 64-char hex digest, got {expected_sha256!r}"
+        )
+    return normalized
+
+
+def _hash_stream_sha256(handle: Any) -> str:
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_checkpoint_sha256(
+    checkpoint_path: str | Path,
+    expected_sha256: str = ECG_JEPA_MULTIBLOCK_SHA256,
+) -> str:
+    """Compute SHA-256 of a checkpoint file and fail fast on digest mismatch."""
+    expected_norm = _normalize_sha256(expected_sha256)
+    ckpt_file = Path(checkpoint_path)
+    if not ckpt_file.is_file():
+        raise FileNotFoundError(f"ECG-JEPA checkpoint not found: {ckpt_file}")
+
+    with ckpt_file.open("rb") as handle:
+        actual = _hash_stream_sha256(handle)
+    if not hmac.compare_digest(actual, expected_norm):
+        raise ValueError(
+            f"Checkpoint SHA-256 mismatch for {ckpt_file}: "
+            f"expected {expected_norm}, got {actual}"
+        )
+    return actual
 
 
 def _require_torch(symbol: str) -> None:
@@ -395,13 +444,33 @@ if _TORCH_AVAILABLE:
         config: ECGJEPAEncoderConfig | None = None,
         map_location: str | torch.device = "cpu",
         strict: bool = True,
+        expected_sha256: str | None = ECG_JEPA_MULTIBLOCK_SHA256,
     ) -> ECGJEPAEncoder:
-        """Load pretrained ECG-JEPA encoder weights and move to map_location."""
+        """Load pretrained ECG-JEPA encoder weights and move to map_location.
+
+        When ``expected_sha256`` is provided (the default pins the official
+        ``multiblock_epoch100.pth`` digest), the open file stream is hashed and
+        verified once before rewinding and deserializing, eliminating TOCTOU
+        races. When ``expected_sha256`` is ``None``, ``weights_only=True`` is
+        enforced to prevent arbitrary pickle execution on unverified files.
+        """
         ckpt_file = Path(checkpoint_path)
         if not ckpt_file.is_file():
             raise FileNotFoundError(f"ECG-JEPA checkpoint not found: {ckpt_file}")
 
-        raw_ckpt = torch.load(ckpt_file, map_location="cpu", weights_only=False)
+        if expected_sha256 is not None:
+            expected_norm = _normalize_sha256(expected_sha256)
+            with ckpt_file.open("rb") as handle:
+                actual = _hash_stream_sha256(handle)
+                if not hmac.compare_digest(actual, expected_norm):
+                    raise ValueError(
+                        f"Checkpoint SHA-256 mismatch for {ckpt_file}: "
+                        f"expected {expected_norm}, got {actual}"
+                    )
+                handle.seek(0)
+                raw_ckpt = torch.load(handle, map_location="cpu", weights_only=False)
+        else:
+            raw_ckpt = torch.load(ckpt_file, map_location="cpu", weights_only=True)
         if not isinstance(raw_ckpt, dict):
             raise TypeError(
                 f"Expected checkpoint dict at {ckpt_file}, got {type(raw_ckpt)}"
@@ -495,6 +564,8 @@ __all__ = [
     "ECG_JEPA_LORA_ATTN_TARGETS",
     "ECG_JEPA_MULTIBLOCK_FILENAME",
     "ECG_JEPA_MULTIBLOCK_GDRIVE_ID",
+    "ECG_JEPA_MULTIBLOCK_SHA256",
+    "ECG_JEPA_MULTIBLOCK_SIZE_BYTES",
     "ECG_JEPA_NUM_PATCHES",
     "ECG_JEPA_PATCH_SIZE",
     "ECG_JEPA_SAMPLING_RATE_HZ",
@@ -511,4 +582,5 @@ __all__ = [
     "expected_encoder_linear_names",
     "load_ecg_jepa_encoder",
     "merge_lora_fp32",
+    "verify_checkpoint_sha256",
 ]

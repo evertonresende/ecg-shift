@@ -7,6 +7,8 @@ from ecg_shift.models.ecg_jepa import (
     ECG_JEPA_LORA_ATTN_TARGETS,
     ECG_JEPA_MULTIBLOCK_FILENAME,
     ECG_JEPA_MULTIBLOCK_GDRIVE_ID,
+    ECG_JEPA_MULTIBLOCK_SHA256,
+    ECG_JEPA_MULTIBLOCK_SIZE_BYTES,
     ECGJEPAEncoder,
     ECGJEPAEncoderConfig,
     ECGJEPAForClassification,
@@ -16,6 +18,7 @@ from ecg_shift.models.ecg_jepa import (
     expected_encoder_linear_names,
     load_ecg_jepa_encoder,
     merge_lora_fp32,
+    verify_checkpoint_sha256,
 )
 from ecg_shift.models.xresnet1d import (
     SUPPORTED_LEAD_COUNTS,
@@ -35,6 +38,8 @@ __all__ = [
     "ECG_JEPA_LORA_ATTN_TARGETS",
     "ECG_JEPA_MULTIBLOCK_FILENAME",
     "ECG_JEPA_MULTIBLOCK_GDRIVE_ID",
+    "ECG_JEPA_MULTIBLOCK_SHA256",
+    "ECG_JEPA_MULTIBLOCK_SIZE_BYTES",
     "SUPPORTED_LEAD_COUNTS",
     "XRESNET1D101_BLOCK_COUNTS",
     "XRESNET1D101_STAGE_WIDTHS",
@@ -52,4 +57,5 @@ __all__ = [
     "load_ecg_jepa_encoder",
     "merge_lora_fp32",
     "torch_available",
+    "verify_checkpoint_sha256",
 ]

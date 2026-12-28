@@ -30,12 +30,21 @@ CC BY 4.0:
   - Treino: folds 1 a 8 (`strat_fold` 1..8)
   - Validação: fold 9
   - Teste in-domain: fold 10
-- **Alvo de desenvolvimento (`Chapman-Ningbo`):**
-  - Usado para todo o desenvolvimento, escolha de hiperparâmetros e validação da
-    escada de adaptação.
-  - Observação metodológica explícita: `Chapman-Ningbo` é *SSL-seen* para o
-    `ECG-JEPA` e *unseen* para a CNN treinada do zero (`xresnet1d101`). Esse contraste
-    faz parte da análise.
+- **Alvo de desenvolvimento (`Chapman-Shaoxing` + diagnóstico `Ningbo`):**
+  - **Coorte principal de desenvolvimento (`Chapman-Shaoxing`, `JS00001..JS10646`, ~10.646 registros):**
+    usada para toda a escada `L0` a `L5` nas 6 classes primárias, escolha de
+    hiperparâmetros e calibração, pois possui rótulos válidos tanto de `AF`
+    (1.780) quanto de `AFL` (445) e garante orçamento `N` idêntico entre as 6
+    classes.
+  - **Coorte diagnóstica separada de *label-policy shift* (`Ningbo`, `JS10647..JS45551`, ~34.506 registros):**
+    a auditoria da Fase 0 provou que `Ningbo` tem **0 rótulos de `AF` (`164889003`)**
+    e **7.615 de `AFL` (`164890007`)**. Nunca misturar `Ningbo` como `AF = 0` na
+    avaliação primária de `AF`; usar `Ningbo` separadamente com `AF` mascarado
+    (`label = None`, `mask = False`) para avaliar as 5 classes válidas + endpoint
+    de sensibilidade `AF_or_AFL`.
+  - Observação metodológica explícita: `Chapman-Shaoxing` e `Ningbo` são
+    *SSL-seen* para o `ECG-JEPA` e *unseen* para a CNN treinada do zero
+    (`xresnet1d101`). Esse contraste faz parte da análise.
 - **Alvo de teste trancado (`G12EC`):**
   - Nunca inspecionado nem tocado para tuning, early stopping ou escolha de método de
     calibração.
@@ -147,25 +156,31 @@ utilizado estritamente para quatro tarefas de engenharia e diagnóstico:
 
 ---
 
-## 5. Pendências Obrigatórias da Fase 0
+## 5. Pendências Obrigatórias da Fase 0 (Fechadas em `reports/phase0_audit.md`)
 
-Nenhuma rodada de treino começa antes de fechar e documentar estas 5 verificações:
+Todas as 5 verificações foram fechadas com evidência direta em
+`reports/phase0_audit.md` antes de qualquer rodada de treino:
 
-1. **`ECG-JEPA`:** confirmar licença exata dos pesos e do código, mapa de camadas
-   para injeção de LoRA e normalização de entrada esperada (amplitude em `mV` vs
-   z-score por derivação/registro).
-2. **Ganho de ADC e unidades por site:** auditar `adc_gain`, `baseline` e `units`
-   (confirmando `mV`) em `PTB-XL`, `Chapman-Ningbo`, `G12EC` e `MIMIC-IV-ECG`.
-3. **Estado de filtragem do `Chapman-Ningbo`:** confirmar via metadados e PSD de
-   Welch se os sinais estão brutos ou já filtrados (notch / passa-banda).
-4. **Contagens por classe e subtipos de bloqueio:** tabular contagens das 6 classes
-   primárias + `NSR`/`AFL` em cada split de `PTB-XL` e `Chapman-Ningbo` (além de
-   contagem agregada de inventário do `G12EC` sem vazar escolhas) e medir a taxa de
-   `IRBBB` e `ILBBB` para separar divergência de política de rotulagem em
-   `RBBB`/`LBBB`.
-5. **Ordem de derivações por `sig_name`:** verificar os nomes e a ordem das
-   derivações em todos os sites, com atenção explícita a `aVL` e `aVF` no
-   `MIMIC-IV-ECG`.
+1. **`ECG-JEPA`:** licença MIT (`sehunfromdaegu/ECG_JEPA` commit `d937ad2c`),
+   paper e datasets de pré-treino 100% CC BY 4.0 (`ecg-arrhythmia 1.0.0` +
+   `CODE-15%`), SHA-256 de `multiblock_epoch100.pth` fixado e verificado via
+   `pickletools` (`61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`),
+   49 camadas `nn.Linear` mapeadas (`target_modules=["qkv", "proj"]`), e entrada
+   em `mV` sem z-score confirmada.
+2. **Ganho de ADC e unidades por site:** `mV`, `500 Hz`, `5000` amostras e
+   `baseline = 0` nos 4 sites; `1000.0 ADU/mV` em `PTB-XL`, `Chapman-Ningbo` e
+   `G12EC`, versus `200.0 ADU/mV` em `MIMIC-IV-ECG`.
+3. **Estado de filtragem do `Chapman-Ningbo`:** confirmado via PSD de Welch que
+   `ecg-arrhythmia 1.0.0` é sinal clínico bruto de aquisição (picos 50 Hz e
+   baseline drift presentes, sem pós-processamento denoised).
+4. **Contagens por classe e subtipos de bloqueio:** tabuladas nos 4 sites;
+   revelou colapso `AF`/`AFL` em `Ningbo`, `likelihood == 0.0` em ritmos do
+   `PTB-XL`, cobertura de ritmo de 51,14% no `G12EC` e razão `IRBBB/CRBBB = 2,07x`
+   no `PTB-XL`. Implementado em `src/ecg_shift/cohort/labels.py` e QA de sinal em
+   `src/ecg_shift/data/wfdb_io.py`.
+5. **Ordem de derivações por `sig_name`:** confirmado `aVF`/`aVL` invertidos em
+   40/40 registros do `MIMIC-IV-ECG` e aliases maiúsculos `AVR`/`AVL`/`AVF` em
+   `PTB-XL`. Coberto por `src/ecg_shift/data/wfdb_io.py`.
 
 ---
 
@@ -175,9 +190,9 @@ Nenhuma rodada de treino começa antes de fechar e documentar estas 5 verificaç
 | --- | --- | --- | --- |
 | Fase 0 | Dias 1 a 2 | CPU (VPS / Colab CPU) | Scaffold, fechamento das 5 pendências, manifests de coortes, validação de `sig_name`/`mV`, Table 1 por site |
 | Fase 1 | Dias 3 a 5 | CPU + Colab T4 | Entrega B (`wfdb` FLAC `#1090` em PTB-XL + 5.000 MIMIC), shards empacotados, PSD de Welch, auditoria `xqrs` (`rr_interval`, `SB`/`STach`) |
-| Fase 2 | Dias 6 a 8 | Colab T4 | `xresnet1d101` clean-room, wrapper `ECG-JEPA`, treino fonte PTB-XL (folds 1-8/9/10), avaliação `L0` e sonda de site em `Chapman-Ningbo` |
+| Fase 2 | Dias 6 a 8 | Colab T4 | `xresnet1d101` clean-room, wrapper `ECG-JEPA`, treino fonte PTB-XL (folds 1-8/9/10), avaliação `L0` e sonda de site em `Chapman-Shaoxing` (e diagnóstico `Ningbo`) |
 | **Gate 1** | **Fim do Dia 8** | **Bloqueante antes da H100** | 5 pendências fechadas; treino/inferência validados na T4; testes de contabilidade de rótulos, `sig_name` e calibração verdes; shards no NVMe/Drive sem arquivos soltos |
-| Fase 3 | Dias 9 a 12 | Colab H100 | Escada completa `L0` a `L5` em `Chapman-Ningbo` (`N` em `{256, 1024, pool}`, `K = 5/5/3`), Braço S (`merge_and_unload()` em `fp32`) vs Braço B, fechamento de hiperparâmetros |
+| Fase 3 | Dias 9 a 12 | Colab H100 | Escada completa `L0` a `L5` em `Chapman-Shaoxing` (`N` em `{256, 1024, pool}`, `K = 5/5/3`, 6 classes completas) + diagnóstico `Ningbo` (`AF` mascarado + `AF_or_AFL`), Braço S (`merge_and_unload()` em `fp32`) vs Braço B, fechamento de hiperparâmetros |
 | **Gate 2** | **Fim do Dia 12** | **Bloqueante antes do G12EC** | `PROTOCOL.md` e `configs/frozen_g12ec.yaml` congelados e commitados com hash SHA-256 registrado |
 | Fase 4 | Dias 13 a 15 | Colab H100 | Passada única no teste trancado `G12EC` conforme protocolo congelado, sem re-tuning |
 | Fase 5 | Dias 16 a 18 | CPU | Bootstrap pareado (`B = 1000`), métricas primárias/secundárias, Table 1 final e figuras |

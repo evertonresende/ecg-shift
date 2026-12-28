@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -11,6 +14,8 @@ from ecg_shift.models import (
     ECG_JEPA_INPUT_SAMPLES,
     ECG_JEPA_LORA_ALL_TARGETS,
     ECG_JEPA_LORA_ATTN_TARGETS,
+    ECG_JEPA_MULTIBLOCK_SHA256,
+    ECG_JEPA_MULTIBLOCK_SIZE_BYTES,
     ECGJEPAEncoder,
     ECGJEPAEncoderConfig,
     XResNet1D101,
@@ -21,6 +26,7 @@ from ecg_shift.models import (
     expected_encoder_linear_names,
     load_ecg_jepa_encoder,
     torch_available,
+    verify_checkpoint_sha256,
 )
 
 
@@ -94,3 +100,26 @@ def test_models_lazy_import_behavior_when_torch_absent() -> None:
         ECGJEPAEncoder()
     with pytest.raises(ImportError, match="PyTorch is required"):
         load_ecg_jepa_encoder("nonexistent.pth")
+
+
+def test_verify_checkpoint_sha256(tmp_path: Path) -> None:
+    """Verify SHA-256 pinning constants and pre-load digest enforcement."""
+    assert len(ECG_JEPA_MULTIBLOCK_SHA256) == 64
+    assert int(ECG_JEPA_MULTIBLOCK_SHA256, 16) > 0
+    assert ECG_JEPA_MULTIBLOCK_SIZE_BYTES == 341_551_405
+
+    sample_file = tmp_path / "dummy.pth"
+    payload = b"ecg-shift-checkpoint-verification-payload"
+    sample_file.write_bytes(payload)
+    expected = hashlib.sha256(payload).hexdigest()
+
+    assert verify_checkpoint_sha256(sample_file, expected) == expected
+    assert verify_checkpoint_sha256(sample_file, f"  {expected.upper()}  ") == expected
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        verify_checkpoint_sha256(sample_file, "0" * 64)
+    with pytest.raises(ValueError, match="64-char hex"):
+        verify_checkpoint_sha256(sample_file, "not-a-sha256")
+    with pytest.raises(TypeError, match="64-char hex str"):
+        verify_checkpoint_sha256(sample_file, None)  # type: ignore[arg-type]
+    with pytest.raises(FileNotFoundError, match="not found"):
+        verify_checkpoint_sha256(tmp_path / "missing.pth", expected)
