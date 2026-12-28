@@ -279,11 +279,27 @@ if _TORCH_AVAILABLE:
                 .permute(2, 0, 3, 1, 4)
             )
             q, k, v = qkv[0], qkv[1], qkv[2]
-            attn = (q @ k.transpose(-2, -1)) * self.scale
-            if attention_mask is not None:
-                attn = attn.masked_fill(attention_mask == 0, float("-inf"))
-            attn = self.attn_drop(attn.softmax(dim=-1))
-            out = (attn @ v).transpose(1, 2).reshape(bsz, n_tokens, channels)
+            if hasattr(nn.functional, "scaled_dot_product_attention"):
+                sdpa_mask = (
+                    attention_mask
+                    if (attention_mask is None or attention_mask.dtype == torch.bool)
+                    else (attention_mask != 0)
+                )
+                out = nn.functional.scaled_dot_product_attention(
+                    q,
+                    k,
+                    v,
+                    attn_mask=sdpa_mask,
+                    dropout_p=self.attn_drop.p if self.training else 0.0,
+                    scale=self.scale,
+                )
+                out = out.transpose(1, 2).reshape(bsz, n_tokens, channels)
+            else:
+                attn = (q @ k.transpose(-2, -1)) * self.scale
+                if attention_mask is not None:
+                    attn = attn.masked_fill(attention_mask == 0, float("-inf"))
+                attn = self.attn_drop(attn.softmax(dim=-1))
+                out = (attn @ v).transpose(1, 2).reshape(bsz, n_tokens, channels)
             return self.proj_drop(self.proj(out))
 
     class _TransformerBlock(nn.Module):
@@ -380,6 +396,11 @@ if _TORCH_AVAILABLE:
             self.register_buffer(
                 "cropa_mask", torch.from_numpy(cropa_np), persistent=False
             )
+            self.register_buffer(
+                "cropa_bool_mask",
+                torch.from_numpy(cropa_np > 0.5),
+                persistent=False,
+            )
 
         def representation(self, x: torch.Tensor) -> torch.Tensor:
             """Encode physical mV signals of shape (B, 8, 2500) to (B, 768)."""
@@ -404,7 +425,7 @@ if _TORCH_AVAILABLE:
             tokens = self.encoder_blocks(
                 tokens,
                 self.pos_embed,
-                self.cropa_mask,
+                self.cropa_bool_mask,
             )
             tokens = self.norm(tokens)
             return torch.mean(tokens, dim=1)
