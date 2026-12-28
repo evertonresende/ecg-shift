@@ -299,3 +299,24 @@ def test_gate2_protocol_freeze_lock_and_tamper_detection(tmp_path: Path) -> None
         verify_g12ec_unlock_gate(
             protocol_path=proto, config_path=cfg, lockfile_path=lock
         )
+
+
+def test_plot_sb_hr_zone_decomposition_writes_png(tmp_path: Path) -> None:
+    """SB HR-zone error decomposition plot must write a non-empty PNG cleanly."""
+    from ecg_shift.evaluation import plot_sb_hr_zone_decomposition
+
+    hr = np.array([45.0, 47.0, 52.0, 55.0, 58.0, 68.0, 75.0])
+    y_sb = np.array([1, 1, 1, 1, 1, 0, 0], dtype=np.float64)
+    df0 = decompose_sb_error_by_hr_zone(
+        hr, y_sb, np.array([2.0, 1.5, -1.0, -1.2, -0.8, -2.5, -3.0])
+    )
+    df0.insert(0, "method", "JEPA L0")
+    df1 = decompose_sb_error_by_hr_zone(
+        hr, y_sb, np.array([2.5, 2.0, 0.8, 0.6, 0.5, -2.0, -2.5])
+    )
+    df1.insert(0, "method", "JEPA L2 BCTS")
+    out = plot_sb_hr_zone_decomposition(
+        pd.concat([df0, df1], ignore_index=True),
+        tmp_path / "sb_hr_decomp.png",
+    )
+    assert out.is_file() and out.stat().st_size > 1000

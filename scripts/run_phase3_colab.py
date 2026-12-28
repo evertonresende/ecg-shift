@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import argparse
 import gc
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -31,13 +33,16 @@ import pandas as pd
 import torch
 from safetensors.torch import load_file
 
-from ecg_shift.constants import PRIMARY_CLASSES
+from ecg_shift.constants import INDEPENDENT_8_LEADS, PRIMARY_CLASSES, TARGET_FS_HZ
 from ecg_shift.evaluation import (
     compute_multilabel_metrics,
+    decompose_sb_error_by_hr_zone,
+    estimate_hr_xqrs,
     holm_bonferroni_adjust,
     paired_bootstrap_across_replicates,
     plot_adaptation_ladder,
     plot_reliability_grid,
+    plot_sb_hr_zone_decomposition,
 )
 from ecg_shift.models import (
     ECG_JEPA_MULTIBLOCK_SHA256,
@@ -518,6 +523,43 @@ def run_cohort_ladder(
     return rep_rows, per_class_rows, eval_logits_map, eval_by_rep
 
 
+def _xqrs_worker(sig_f16: np.ndarray) -> float:
+    """Compute objective xqrs heart rate (bpm) on one 250 Hz 8-lead record."""
+    res = estimate_hr_xqrs(
+        np.asarray(sig_f16, dtype=np.float64),
+        INDEPENDENT_8_LEADS,
+        float(TARGET_FS_HZ),
+    )
+    return float(res.hr_bpm) if res.hr_bpm is not None else float("nan")
+
+
+def _compute_or_load_eval_xqrs_hr(
+    eval_bundle: CohortTensorBundle,
+    cache_path: Path,
+) -> np.ndarray:
+    """Compute or load cached wfdb.processing.xqrs heart rates for eval_bundle."""
+    if cache_path.is_file():
+        cached = pd.read_parquet(cache_path)
+        hr_map = dict(
+            zip(cached["record_id"].astype(str), cached["xqrs_hr_bpm"], strict=True)
+        )
+        if all(r in hr_map for r in eval_bundle.record_ids):
+            return np.asarray(
+                [hr_map[r] for r in eval_bundle.record_ids], dtype=np.float64
+            )
+
+    n_workers = min(8, max(1, os.cpu_count() or 2))
+    signals = [eval_bundle.signals_f16[i] for i in range(len(eval_bundle.record_ids))]
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        hrs = list(pool.map(_xqrs_worker, signals, chunksize=64))
+    hr_arr = np.asarray(hrs, dtype=np.float64)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {"record_id": list(eval_bundle.record_ids), "xqrs_hr_bpm": hr_arr}
+    ).to_parquet(cache_path, index=False)
+    return hr_arr
+
+
 def _persist_eval_logits(
     out_dir: Path,
     persist_dir: Path | None,
@@ -799,12 +841,48 @@ def main() -> None:
     if not boot_df.empty:
         boot_df["p_holm"] = holm_bonferroni_adjust(boot_df["p_value"].tolist())
 
+    # Physiological SB HR-zone error decomposition on Chapman-Shaoxing rep 0
+    eval0 = subset_bundle_by_record_ids(chap, chap_eval_by_rep[0])
+    chap_eval0_hr = _compute_or_load_eval_xqrs_hr(
+        eval0, manifests_dir / "chapman_rep0_xqrs_hr.parquet"
+    )
+    sb_idx = PRIMARY_CLASSES.index("SB")
+    sb_y0 = eval0.labels[:, sb_idx]
+    sb_decomp_frames: list[pd.DataFrame] = []
+    sb_specs = [
+        ("JEPA L0", ("ecg_jepa_L0", "0", 0)),
+        ("JEPA L1 EM", ("ecg_jepa_L1_em", "0", 0)),
+        ("JEPA L2 BCTS (256)", ("ecg_jepa_L2_bcts", "256", 0)),
+        ("JEPA L3 Lin (1024)", ("ecg_jepa_L3_linear", "1024", 0)),
+        ("JEPA L4 Arm S (1024)", ("ecg_jepa_L4_arm_S", "1024", 0)),
+        ("JEPA L5 FT (pool)", ("ecg_jepa_L5_full_ft", "pool", 0)),
+        ("XR L0", ("xresnet_L0", "0", 0)),
+        ("XR L1 AdaBN+EM", ("xresnet_L1_adabn_em", "0", 0)),
+        ("XR L2 BCTS (256)", ("xresnet_L2_bcts", "256", 0)),
+        ("XR L5 FT (pool)", ("xresnet_L5_full_ft", "pool", 0)),
+    ]
+    for label, key in sb_specs:
+        if key not in chap_logits:
+            continue
+        df_z = decompose_sb_error_by_hr_zone(
+            chap_eval0_hr, sb_y0, chap_logits[key][:, sb_idx]
+        )
+        df_z.insert(0, "method", label)
+        df_z.insert(0, "eval_cohort", "Chapman-Shaoxing")
+        sb_decomp_frames.append(df_z)
+    sb_decomp_df = (
+        pd.concat(sb_decomp_frames, ignore_index=True)
+        if sb_decomp_frames
+        else pd.DataFrame()
+    )
+
     outputs = {
         "phase3_replicates": rep_df,
         "phase3_per_class": pc_all_df,
         "phase3_ladder_summary": summary_df,
         "phase3_ningbo_af_or_afl": pd.DataFrame(ningbo_af_rows),
         "phase3_bootstrap_holm": boot_df,
+        "phase3_sb_hr_zone_decomposition": sb_decomp_df,
     }
     for stem, df in outputs.items():
         csv_p = tables_dir / f"{stem}.csv"
@@ -822,7 +900,19 @@ def main() -> None:
     )
     _copy_if_persist(fig_ladder, args.persist_dir, "figures")
 
-    eval0 = subset_bundle_by_record_ids(chap, chap_eval_by_rep[0])
+    if not sb_decomp_df.empty:
+        jepa_sb_df = sb_decomp_df[sb_decomp_df["method"].str.startswith("JEPA")]
+        if not jepa_sb_df.empty:
+            fig_sb = plot_sb_hr_zone_decomposition(
+                jepa_sb_df,
+                figures_dir / "phase3_sb_hr_zone_decomposition.png",
+                title=(
+                    "Chapman-Shaoxing SB Error Decomposition by xqrs HR Zone "
+                    "(ECG-JEPA, Rep 0)"
+                ),
+            )
+            _copy_if_persist(fig_sb, args.persist_dir, "figures")
+
     rel_map = {
         label: chap_logits[key]
         for label, key in [

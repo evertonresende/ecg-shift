@@ -32,6 +32,7 @@ from ecg_shift.evaluation.plots import (
     plot_phase2_calibration_and_site_probe,
     plot_phase2_l0_shift,
     plot_reliability_grid,
+    plot_sb_hr_zone_decomposition,
     plot_welch_psd_by_site,
     plot_xqrs_hr_audit,
 )
@@ -69,6 +70,7 @@ __all__ = [
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
     "plot_reliability_grid",
+    "plot_sb_hr_zone_decomposition",
     "plot_welch_psd_by_site",
     "plot_xqrs_hr_audit",
     "sigmoid_stable",

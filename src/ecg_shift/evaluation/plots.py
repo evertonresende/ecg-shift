@@ -569,6 +569,107 @@ def plot_adaptation_ladder(
     return out
 
 
+def plot_sb_hr_zone_decomposition(
+    decomp_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    title: str = "Sinus Bradycardia Error Decomposition by Physiological xqrs HR Zone",
+) -> Path:
+    """Plot SB sensitivity and false-negative share across xqrs HR zones by rung."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    methods = list(dict.fromkeys(decomp_df["method"].astype(str).tolist()))
+    zones = [
+        ("deep_brady_lt_50", "< 50 bpm (Deep Bradycardia)", "#1f77b4"),
+        ("policy_zone_50_to_60", "50 to 60 bpm (Policy Shift Zone)", "#d62728"),
+        ("norm_or_tachy_ge_60", ">= 60 bpm (Norm / Tachy)", "#7f7f7f"),
+    ]
+    x = np.arange(len(methods), dtype=np.float64)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.0, 4.8), dpi=180)
+
+    # Panel A: SB sensitivity in < 50 bpm vs. 50 to 60 bpm disagreement zone
+    width = 0.36
+    for z_idx, (z_key, z_lbl, color) in enumerate(zones[:2]):
+        vals = []
+        for m in methods:
+            sub = decomp_df[
+                (decomp_df["method"] == m) & (decomp_df["hr_zone"] == z_key)
+            ]
+            vals.append(
+                float(sub["sensitivity"].iloc[0]) if not sub.empty else float("nan")
+            )
+        offset = (z_idx - 0.5) * width
+        bars = axes[0].bar(
+            x + offset,
+            np.nan_to_num(vals, nan=0.0),
+            width=width,
+            label=z_lbl,
+            color=color,
+            alpha=0.88,
+        )
+        for bar, v in zip(bars, vals, strict=True):
+            if np.isfinite(v):
+                axes[0].text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    min(1.03, v + 0.02),
+                    f"{v:.2f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.5,
+                )
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(methods, rotation=22, ha="right", fontsize=8.5)
+    axes[0].set_ylim(0.0, 1.12)
+    axes[0].set_ylabel("SB Sensitivity (Recall at p >= 0.5)")
+    axes[0].set_title("A. SB Sensitivity by Physiological HR Zone")
+    axes[0].legend(frameon=True, fontsize=8, loc="lower right")
+    axes[0].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    # Panel B: Stacked false-negative counts by HR zone
+    bottom = np.zeros(len(methods), dtype=np.float64)
+    for z_key, z_lbl, color in zones:
+        counts = np.zeros(len(methods), dtype=np.float64)
+        for m_idx, m in enumerate(methods):
+            sub = decomp_df[
+                (decomp_df["method"] == m) & (decomp_df["hr_zone"] == z_key)
+            ]
+            if not sub.empty:
+                counts[m_idx] = float(sub["fn_count"].iloc[0])
+        axes[1].bar(
+            x,
+            counts,
+            bottom=bottom,
+            width=0.55,
+            label=z_lbl,
+            color=color,
+            alpha=0.88,
+        )
+        bottom += counts
+    for m_idx, total_fn in enumerate(bottom):
+        axes[1].text(
+            x[m_idx],
+            total_fn + max(1.0, float(np.max(bottom)) * 0.02),
+            f"{round(float(total_fn))}",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+        )
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels(methods, rotation=22, ha="right", fontsize=8.5)
+    axes[1].set_ylabel("SB False Negatives (count)")
+    axes[1].set_title("B. SB False Negatives Partitioned by HR Zone")
+    axes[1].legend(frameon=True, fontsize=8, loc="upper right")
+    axes[1].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    fig.suptitle(title, fontsize=12)
+    fig.tight_layout()
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
 __all__ = [
     "MODEL_COLORS",
     "SITE_COLORS",
@@ -577,6 +678,7 @@ __all__ = [
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
     "plot_reliability_grid",
+    "plot_sb_hr_zone_decomposition",
     "plot_welch_psd_by_site",
     "plot_xqrs_hr_audit",
 ]
