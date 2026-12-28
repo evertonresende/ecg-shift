@@ -156,6 +156,35 @@ def test_parse_wfdb_hea_manifest_chapman_ningbo_g12ec() -> None:
     with pytest.raises(ValueError, match="Empty WFDB header"):
         parse_wfdb_hea_manifest_row("# only comments", rel_path="bad")
 
+    # Real upstream PhysioNet ecg-arrhythmia 1.0.0 corrupt headers (JS01052, JS23074).
+    corrupt_js01052 = (
+        "JS01052 12 500 500000/mV 16 0 15 31255 0 I\n"
+        "JS01052.mat 16+24 1000/mV 16 0 0 -4430 0 II\n"
+    )
+    corrupt_js23074 = (
+        "S23074 12 500 5000 JS23074.mat 16+24 1000/mV 16 0 54 12431 0 I\n"
+        "JS23074.mat 16+24 1000/mV 16 0 -24 -23878 0 II\n"
+    )
+    with pytest.raises(ValueError):
+        build_snomed_manifest_from_headers(
+            [("WFDBRecords/01/019/JS01052", corrupt_js01052)]
+        )
+    corrupt_log: list[dict[str, str]] = []
+    cleaned = build_snomed_manifest_from_headers(
+        [
+            ("WFDBRecords/01/010/JS00001", chap_hea),
+            ("WFDBRecords/01/019/JS01052", corrupt_js01052),
+            ("WFDBRecords/23/236/JS23074", corrupt_js23074),
+        ],
+        corrupt_out=corrupt_log,
+    )
+    assert len(cleaned) == 1
+    assert cleaned.loc[0, "record_id"] == "JS00001"
+    assert [c["rel_path"] for c in corrupt_log] == [
+        "WFDBRecords/01/019/JS01052",
+        "WFDBRecords/23/236/JS23074",
+    ]
+
 
 def test_select_mimic_5000_subjects_deterministic_unique() -> None:
     """Select exactly N unique subjects picking earliest study per subject."""
@@ -231,6 +260,8 @@ def test_build_table1_by_site_produces_smd_without_pval(tmp_path: Path) -> None:
     assert "SMD" in t1_md
     assert "P-Value" not in t1_md
     assert "PTB-XL" in t1_md and "Ningbo" in t1_md
+    col_names = [str(c[1]) for c in t1_df.columns]
+    assert col_names.index("PTB-XL") < col_names.index("Ningbo")
 
     # Critical regression: Ningbo masked AF must render as "Masked", never "0 (0.0)".
     top_col = t1_df.columns.levels[0][0]

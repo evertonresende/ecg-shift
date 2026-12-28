@@ -221,18 +221,37 @@ def build_snomed_manifest_from_headers(
     header_items: Sequence[tuple[str, str]],
     *,
     cohort_subset: Literal["chapman_shaoxing", "ningbo", "g12ec"] | None = None,
+    corrupt_out: list[dict[str, str]] | None = None,
 ) -> pd.DataFrame:
-    """Build a canonical manifest DataFrame from (rel_path, hea_text) pairs."""
+    """Build a canonical manifest DataFrame from (rel_path, hea_text) pairs.
+
+    By default, malformed WFDB headers raise ``ValueError``. When a list is
+    passed via ``corrupt_out``, malformed headers are appended there with their
+    ``rel_path`` and exact error message so callers can audit and report every
+    excluded upstream file explicitly.
+    """
     if not header_items:
         raise ValueError("header_items must be non-empty")
     rows: list[dict[str, object]] = []
     seen_ids: set[str] = set()
     for rel_path, hea_text in header_items:
-        row = parse_wfdb_hea_manifest_row(
-            hea_text,
-            rel_path=rel_path,
-            cohort_subset=cohort_subset,
-        )
+        try:
+            row = parse_wfdb_hea_manifest_row(
+                hea_text,
+                rel_path=rel_path,
+                cohort_subset=cohort_subset,
+            )
+        except ValueError as exc:
+            if corrupt_out is None:
+                raise
+            corrupt_out.append(
+                {
+                    "rel_path": rel_path,
+                    "cohort_hint": cohort_subset or "ecg_arrhythmia",
+                    "error": str(exc),
+                }
+            )
+            continue
         rec_id = str(row["record_id"])
         if rec_id in seen_ids:
             raise ValueError(f"Duplicate record_id in headers: {rec_id!r}")
@@ -332,7 +351,8 @@ def build_table1_by_site(
         raise ValueError(f"Manifest missing columns for Table 1: {sorted(missing)}")
 
     work = combined_manifest.copy()
-    present_sites = sorted(work["site"].dropna().astype(str).unique().tolist())
+    work["site"] = work["site"].astype(str)
+    present_sites = sorted(work["site"].dropna().unique().tolist())
     if site_order is not None:
         unexpected = sorted(set(present_sites) - set(site_order))
         if unexpected:
@@ -340,9 +360,6 @@ def build_table1_by_site(
                 f"Manifest contains sites not listed in site_order: {unexpected}"
             )
         ordered_sites = [s for s in site_order if s in set(present_sites)]
-        work["site"] = pd.Categorical(
-            work["site"], categories=ordered_sites, ordered=True
-        )
     else:
         ordered_sites = present_sites
 
@@ -436,13 +453,18 @@ def build_table1_by_site(
                     new_index, names=table_df.index.names
                 )
 
-    # Sort pairwise SMD columns deterministically across Python runs.
-    non_smd_cols = [c for c in table_df.columns if not str(c[1]).startswith("SMD")]
+    # Order non-SMD columns as Missing + requested site_order, then sorted SMDs.
+    # Avoids passing pd.Categorical groupby to TableOne (crashes pandas 2.2 join).
+    existing_cols = list(table_df.columns)
+    missing_cols = [c for c in existing_cols if str(c[1]) == "Missing"]
+    site_cols = [(top_col, s) for s in ordered_sites if (top_col, s) in existing_cols]
     smd_cols = sorted(
-        [c for c in table_df.columns if str(c[1]).startswith("SMD")],
+        [c for c in existing_cols if str(c[1]).startswith("SMD")],
         key=lambda c: str(c[1]),
     )
-    table_df = table_df[non_smd_cols + smd_cols]
+    known = set(missing_cols) | set(site_cols) | set(smd_cols)
+    other_cols = [c for c in existing_cols if c not in known]
+    table_df = table_df[missing_cols + site_cols + other_cols + smd_cols]
 
     # Render clean GitHub markdown directly from the post-processed DataFrame.
     flat = table_df.copy()

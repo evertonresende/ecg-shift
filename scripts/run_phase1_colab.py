@@ -28,6 +28,7 @@ import json
 import math
 import multiprocessing
 import random
+import re
 import tempfile
 import threading
 import time
@@ -262,16 +263,28 @@ def stage_ecg_arrhythmia(stage_root: Path) -> Path:
     return rec_hits[0].parent
 
 
+def _parse_g12ec_index_html(group_dir: str, html: str) -> list[str]:
+    """Extract verified record stems from a PhysioNet G12EC directory index.
+
+    PhysioNet challenge-2021/1.0.3/training/georgia/g{k}/RECORDS has an
+    off-by-one boundary error (for example E01000 is listed in g1/RECORDS
+    but actually stored in g2/). Parsing the directory index HTML yields
+    the exact on-disk paths for all 10,344 records.
+    """
+    stems = sorted(set(re.findall(r'href="(E\d+)\.hea"', html)))
+    return [f"{group_dir}/{stem}" for stem in stems]
+
+
 def stage_g12ec_locked_inventory(
     stage_root: Path,
     *,
     psd_sample_size: int = 300,
-    max_workers: int = 8,
+    max_workers: int = 12,
 ) -> tuple[Path, list[tuple[str, str]], list[Path]]:
     """Fetch G12EC locked inventory .hea files + technical PSD waveform sample."""
     g12_dir = stage_root / "raw" / "g12ec_locked"
     g12_dir.mkdir(parents=True, exist_ok=True)
-    rec_list_path = g12_dir / "all_records.txt"
+    rec_list_path = g12_dir / "all_records_verified.txt"
 
     if rec_list_path.is_file():
         all_stems = [
@@ -280,12 +293,18 @@ def stage_g12ec_locked_inventory(
     else:
         all_stems = []
         for g in range(1, 12):
-            txt = _fetch_text_with_retry(f"{G12EC_BASE_URL}/g{g}/RECORDS")
-            all_stems.extend(
-                [f"g{g}/{ln.strip()}" for ln in txt.splitlines() if ln.strip()]
-            )
+            html = _fetch_text_with_retry(f"{G12EC_BASE_URL}/g{g}/")
+            all_stems.extend(_parse_g12ec_index_html(f"g{g}", html))
         all_stems.sort()
+        if not all_stems:
+            raise RuntimeError("Failed to discover G12EC records from directory index")
         rec_list_path.write_text("\n".join(all_stems) + "\n", encoding="utf-8")
+
+    print(
+        f"[G12EC] Fetching {len(all_stems):,} locked inventory .hea files "
+        f"({max_workers} threads)..."
+    )
+    t_g12 = time.perf_counter()
 
     # Download all .hea files (~7 MB total) with keep-alive pool for exact Table 1.
     def _get_hea(stem: str) -> tuple[str, str]:
@@ -295,6 +314,10 @@ def stage_g12ec_locked_inventory(
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         header_items = list(pool.map(_get_hea, all_stems))
+    print(
+        f"[G12EC] Fetched {len(header_items):,} .hea files in "
+        f"{time.perf_counter() - t_g12:.1f}s"
+    )
 
     # Download evenly spaced .mat files strictly for technical Welch PSD check.
     psd_idx = np.linspace(
@@ -309,6 +332,7 @@ def stage_g12ec_locked_inventory(
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         psd_paths = list(pool.map(_get_mat, psd_stems))
+    print(f"[G12EC] Fetched {len(psd_paths)} PSD .mat sample files.")
 
     return g12_dir, header_items, psd_paths
 
@@ -318,7 +342,7 @@ def stage_mimic_5000(
     *,
     n_subjects: int = 5000,
     seed: int = 42,
-    max_workers: int = 8,
+    max_workers: int = 12,
     min_completeness: float = 0.99,
 ) -> tuple[Path, pd.DataFrame]:
     """Download MIMIC-IV-ECG metadata and the deterministic 5,000-subject subset."""
@@ -358,8 +382,17 @@ def stage_mimic_5000(
             return rel_path, False
 
     paths = selected["path"].astype(str).tolist()
+    print(
+        f"[MIMIC] Fetching {len(paths):,} deterministic subject pairs "
+        f"({max_workers} threads)..."
+    )
+    t_mimic = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         dl_status = dict(pool.map(_get_pair, paths))
+    print(
+        f"[MIMIC] Initial pass complete in {time.perf_counter() - t_mimic:.1f}s "
+        f"({sum(dl_status.values())}/{len(dl_status)} OK)"
+    )
 
     # Gentle sequential retry pass for any transient misses before enforcing cutoff.
     failed_paths = [p for p, ok in dl_status.items() if not ok]
@@ -760,7 +793,10 @@ def main() -> None:
         )
         for p in arrh_hea_paths
     ]
-    arrh_manifest = build_snomed_manifest_from_headers(arrh_items)
+    corrupt_headers: list[dict[str, str]] = []
+    arrh_manifest = build_snomed_manifest_from_headers(
+        arrh_items, corrupt_out=corrupt_headers
+    )
     chap_manifest = arrh_manifest[
         arrh_manifest["cohort_subset"] == "chapman_shaoxing"
     ].reset_index(drop=True)
@@ -768,8 +804,25 @@ def main() -> None:
         arrh_manifest["cohort_subset"] == "ningbo"
     ].reset_index(drop=True)
     g12_manifest = build_snomed_manifest_from_headers(
-        g12_headers, cohort_subset="g12ec"
+        g12_headers, cohort_subset="g12ec", corrupt_out=corrupt_headers
     )
+    corrupt_df = pd.DataFrame(
+        corrupt_headers, columns=["rel_path", "cohort_hint", "error"]
+    )
+    corrupt_df.to_csv(tables_dir / "corrupt_headers_excluded.csv", index=False)
+    (tables_dir / "corrupt_headers_excluded.md").write_text(
+        (
+            corrupt_df.to_markdown(index=False)
+            if not corrupt_df.empty
+            else "| rel_path | cohort_hint | error |\n| --- | --- | --- |"
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    if corrupt_headers:
+        print(f"[Stage 2/5] Excluded {len(corrupt_headers)} corrupt upstream headers:")
+        for item in corrupt_headers:
+            print(f"  - {item['rel_path']}: {item['error']}")
 
     ptbxl_manifest.to_parquet(manifests_dir / "ptbxl_manifest.parquet", index=False)
     chap_manifest.to_parquet(
@@ -864,6 +917,8 @@ def main() -> None:
             ("chapman_shaoxing", chap_manifest, arrh_root),
             ("ningbo", ningbo_manifest, arrh_root),
         ]:
+            t_sh = time.perf_counter()
+            print(f"[Stage 4/5] Packing {prefix} ({len(df):,} records)...")
             rec_pairs = [
                 (str(r.record_id), root / str(r.rel_path))
                 for r in df.itertuples(index=False)
@@ -875,6 +930,10 @@ def main() -> None:
                 shard_size=2048,
                 dtype="float16",
                 compressed=True,
+            )
+            print(
+                f"[Stage 4/5] Packed {prefix}: {len(metas)} shards in "
+                f"{time.perf_counter() - t_sh:.1f}s"
             )
             idx_df = pd.DataFrame(idx_rows)
             idx_df.to_parquet(
