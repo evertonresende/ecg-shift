@@ -336,3 +336,24 @@ Cross-site rhythm coverage and conflicts measured directly on headers:
    `scripts/colab_bootstrap.sh`, and `notebooks/00_colab_phase0_t4_check.ipynb`
    with pre-load verification before `torch.load`, and documented the full MIT
    + CC BY 4.0 attribution chain in `README.md`.
+
+---
+
+## 6. Gate 0 Live Validation on Google Colab Tesla T4
+
+Executed `scripts/colab_bootstrap.sh` and the full verification suite on a live
+Google Colab GPU runtime (`Tesla T4`, `15,360 MiB` VRAM, driver `580.82.07`,
+Python `3.13.18`, `torch 2.14.1+cu130`, `peft 0.22.0`, `wfdb 7.0.0`):
+
+| Check | Measured Result on Tesla T4 | Status |
+| --- | --- | --- |
+| Environment bootstrap (`scripts/colab_bootstrap.sh`) | Detected preinstalled CUDA `torch>=2.4` stack, installed only 7 missing packages + editable `ecg-shift` in ~15 s (`exit 0`) | Passed |
+| `multiblock_epoch100.pth` download and SHA-256 | `341,551,405` bytes downloaded at 188 MB/s; SHA-256 matched `61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e` | Passed |
+| `ECGJEPAEncoder` checkpoint load (`strict=True`) | 49 `nn.Linear` modules verified (`W_P` + 12 blocks of `qkv`, `proj`, `fc1`, `fc2`) | Passed |
+| Clean-room vs. upstream `sehunfromdaegu/ECG_JEPA` (`d937ad2c`) parity | **`max_abs_diff = 0.00e+00`** on `(4, 8, 2500)` CUDA tensor | Passed |
+| `ECG-JEPA` + LoRA (`r=8`, `qkv`/`proj`, `modules_to_save=["head"]`) | `446,982 / 85,826,316` trainable (`0.5208%`); `AMP fp16` + `fp32` forward/backward/`AdamW.step()` OK (`lora_B_norm = 25.6272`) | Passed |
+| Arm S `merge_lora_fp32()` parity on non-zero LoRA weights | `max_abs_diff = 9.54e-07` (`< 1e-4` threshold) | Passed |
+| Bare `ECGJEPAEncoder` + LoRA (`r=4`, `qkv`/`proj`/`fc1`/`fc2`) | `589,824 / 85,964,544` trainable (`0.6861%`), automatic `modules_to_save=None` | Passed |
+| Clean-room `XResNet1D101` (8-lead and 12-lead) | 8-lead `33,045,766` params, 12-lead `33,046,406` params, `feats=(4, 4096)`, `logits=(4, 6)`, forward + backward + short-input guard OK | Passed |
+| Peak CUDA memory (`B=4`, `2500` samples) | `1,581.1 MiB` in bootstrap check (`2,024.6 MiB` across full validation) | Passed |
+| Full `pytest -v` suite on Colab Python 3.13 + CUDA | `22 passed, 1 skipped` (CPU-only no-torch guard skipped as expected) | Passed |
