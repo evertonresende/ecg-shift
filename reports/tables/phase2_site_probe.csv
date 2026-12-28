@@ -1,0 +1,4 @@
+representation,n_samples,accuracy,macro_f1,macro_ovr_auroc,auroc_Chapman-Shaoxing,auroc_MIMIC-IV-ECG,auroc_Ningbo,auroc_PTB-XL
+XResNet1D101 (PTB-XL),4000,0.6285,0.6301,0.8471,0.758,0.9507,0.7509,0.9287
+ECG-JEPA (SSL),4000,0.683,0.6828,0.8917,0.813,0.9744,0.8043,0.9751
+ECG-JEPA (PTB-XL FT),4000,0.6645,0.6639,0.8824,0.8054,0.9653,0.7889,0.9699

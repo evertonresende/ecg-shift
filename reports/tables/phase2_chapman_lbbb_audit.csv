@@ -1,0 +1,4 @@
+model,chapman_6class_auroc,chapman_5class_excl_lbbb_auroc,chapman_lbbb_auroc_full,chapman_lbbb_auroc_excl_lbbb_rbbb,chapman_lbbb_rbbb_spurious_auroc,ptbxl_lafb_lpfb_spurious_auroc
+xresnet1d101,0.9636,0.9824,0.8694,0.8665,0.8841,0.6772
+ecg_jepa_lp,0.9557,0.9849,0.8096,0.829,0.7124,0.6449
+ecg_jepa_ft,0.9551,0.984,0.8101,0.8394,0.6627,0.6189

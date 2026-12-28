@@ -19,7 +19,7 @@ The repository covers two tracks:
   encode/decode tail latency across all **21,799** `PTB-XL` records and a deterministic
   **5,000-subject** `MIMIC-IV-ECG` subset (`seed=42`).
 
-## Key Empirical Results Completed (Phases 0, 1, and Track B)
+## Key Empirical Results Completed (Phases 0, 1, 2, and Track B)
 
 - **Phase 0 Audit ([reports/phase0_audit.md](reports/phase0_audit.md)):**
   Verified `ECG-JEPA` license/provenance (`sehunfromdaegu/ECG_JEPA` MIT, `multiblock_epoch100.pth`
@@ -47,6 +47,25 @@ The repository covers two tracks:
     shift on `SB`: `PTB-XL` labels `SB` at median `48.5 bpm` (leaving `16.30%` of `NSR`
     below `60 bpm`), whereas `Chapman-Shaoxing` (`55.8 bpm`) and `Ningbo` (`55.9 bpm`)
     enforce `< 60 bpm` strictly (`< 1.3%` of `NSR` below `60 bpm`).
+- **Phase 2 Source Baselines, Zero-Shot Shift & Site Probe ([reports/phase2_report.md](reports/phase2_report.md)):**
+  - On `PTB-XL` internal test (`n = 2,198`), `ECG-JEPA (FT)` reaches `0.9861`
+    macro-AUROC (`+0.0033` over clean-room `XResNet1D101` `0.9829`, `p = 0.0040`), and
+    frozen `ECG-JEPA (SSL+LP)` reaches `0.9860` (`ECE = 0.0074`, `|CITL| = 0.2004`).
+  - Zero-shot `SB` transfer preserves ranking (`AUROC = 0.985` to `0.992`) while
+    suffering catastrophic miscalibration (`CITL = +5.44` to `+7.83`, `ECE = 0.32` to
+    `0.36`) from the 50 to 60 bpm policy shift.
+  - Label-free `Saerens EM` solves pure prior shift (`STach` `CITL +1.71 -> +0.22`,
+    `ECE 0.0310 -> 0.0045` on `ECG-JEPA FT`) yet fails under concept shift (`SB`),
+    taxonomy overlap (`AF` EM recovers combined `AF + AFL` `21.71%` vs. `21.72%`), and
+    source miscalibration (`XResNet` `1AVB`).
+  - Uncovered an upstream SNOMED-CT collapse in `ecg-arrhythmia 1.0.0`
+    (`ConditionNames_SNOMED-CT.csv` maps `LFBBB`/LAFB and `LBBBB`/LPFB onto `164909002`
+    `LBBB`, causing `34/205` impossible `LBBB + RBBB` co-labels in `Chapman-Shaoxing`
+    vs. `0.0%` in `PTB-XL`, `Ningbo`, and `G12EC`) that explains 100% of the Chapman
+    `LBBB` AUROC drop (`0.810` vs. `0.994` on `Ningbo`).
+  - Frozen 4-hospital site probe (`n = 4,000`, chance `25%`) identifies hospital origin
+    at **`68.3%` accuracy (`0.8917` OvR AUROC)** for `ECG-JEPA (SSL)`, **`66.5%`
+    (`0.8824`)** for `ECG-JEPA (FT)`, and **`62.9%` (`0.8471`)** for `XResNet1D101`.
 
 ## Repository Layout
 

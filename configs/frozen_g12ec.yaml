@@ -31,8 +31,8 @@
     }
   },
   "source_checkpoints": {
-    "xresnet1d101_sha256": "TBD_AFTER_PHASE2",
-    "ecg_jepa_ft_sha256": "TBD_AFTER_PHASE2",
+    "xresnet1d101_sha256": "c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0",
+    "ecg_jepa_ft_sha256": "c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026",
     "ecg_jepa_ssl_sha256": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
   },
   "frozen_adaptation_hyperparameters": {
