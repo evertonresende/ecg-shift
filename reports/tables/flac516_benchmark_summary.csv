@@ -1,0 +1,3 @@
+dataset,n_records,n_bit_exact,n_mask_exact,bit_exact_pct,source_mb,flac_mb,overall_compression_ratio,median_compression_ratio,p25_compression_ratio,p75_compression_ratio,median_write_ms,median_read_ms,per_worker_write_records_per_s,per_worker_read_records_per_s,per_worker_write_source_mb_per_s,per_worker_read_source_mb_per_s,workers,wall_clock_seconds,wall_clock_records_per_s
+MIMIC-IV-ECG,5000,5000,5000,100.0,575.19,132.81,4.331,4.164,3.925,4.498,21.788,3.541,45.0,268.6,5.18,30.9,8,22.51,222.1
+PTB-XL,21799,21799,21799,100.0,2507.33,732.37,3.424,3.48,3.219,3.729,21.333,3.302,46.4,297.0,5.34,34.17,8,81.94,266.0
