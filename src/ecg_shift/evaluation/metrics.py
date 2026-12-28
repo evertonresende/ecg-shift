@@ -1,0 +1,551 @@
+"""Multi-label discrimination, Van Calster calibration, site probe, and bootstrap."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize
+from scipy.special import expit, log_expit
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    average_precision_score,
+    confusion_matrix,
+    f1_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import StandardScaler
+
+from ecg_shift.constants import PRIMARY_CLASSES
+
+_LOGIT_CLIP: float = 20.0
+
+
+@dataclass(frozen=True)
+class VanCalsterCalibration:
+    """Van Calster logistic recalibration parameters for one binary endpoint."""
+
+    citl_intercept: float
+    slope: float
+    joint_intercept: float
+    converged: bool
+
+
+@dataclass(frozen=True)
+class PairedBootstrapResult:
+    """Paired bootstrap comparison (model_b minus model_a) on shared test records."""
+
+    metric: str
+    value_a: float
+    value_b: float
+    delta: float
+    ci_low: float
+    ci_high: float
+    p_value: float
+    n_boot_valid: int
+
+
+@dataclass(frozen=True)
+class SiteProbeResult:
+    """Out-of-fold linear site-identification probe over frozen embeddings."""
+
+    representation: str
+    n_samples: int
+    n_sites: int
+    accuracy: float
+    macro_f1: float
+    macro_ovr_auroc: float
+    per_site_auroc: dict[str, float]
+    site_names: tuple[str, ...]
+    confusion_matrix: tuple[tuple[int, ...], ...]
+
+
+def sigmoid_stable(logits: np.ndarray) -> np.ndarray:
+    """Numerically stable sigmoid returning float64 probabilities."""
+    arr = np.asarray(logits, dtype=np.float64)
+    return np.asarray(expit(arr), dtype=np.float64)
+
+
+def logit_stable(probs: np.ndarray, *, eps: float = 1e-6) -> np.ndarray:
+    """Numerically stable inverse sigmoid with probability clipping."""
+    clipped = np.clip(np.asarray(probs, dtype=np.float64), eps, 1.0 - eps)
+    return np.log(clipped / (1.0 - clipped))
+
+
+def compute_ece_and_ace(
+    y_true: np.ndarray,
+    probs: np.ndarray,
+    *,
+    n_bins: int = 15,
+) -> tuple[float, float]:
+    """Compute uniform-bin ECE and equal-mass quantile-bin ACE."""
+    y = np.asarray(y_true, dtype=np.float64).reshape(-1)
+    p = np.asarray(probs, dtype=np.float64).reshape(-1)
+    if y.size != p.size:
+        raise ValueError(f"y_true size ({y.size}) != probs size ({p.size})")
+    if y.size == 0:
+        return float("nan"), float("nan")
+    if not np.isfinite(y).all() or not np.isfinite(p).all():
+        raise ValueError("compute_ece_and_ace received NaN or Inf values")
+    p = np.clip(p, 0.0, 1.0)
+    n = y.size
+
+    # Uniform ECE over [0, 1]
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    for b in range(n_bins):
+        lo, hi = edges[b], edges[b + 1]
+        in_bin = (p >= lo) & (p <= hi) if b == n_bins - 1 else (p >= lo) & (p < hi)
+        count = int(np.sum(in_bin))
+        if count > 0:
+            ece += (count / n) * abs(float(np.mean(y[in_bin]) - np.mean(p[in_bin])))
+
+    # Adaptive ACE via equal-mass sorted index splits
+    order = np.argsort(p, kind="mergesort")
+    y_sorted = y[order]
+    p_sorted = p[order]
+    k_bins = min(n_bins, n)
+    ace = 0.0
+    for chunk_y, chunk_p in zip(
+        np.array_split(y_sorted, k_bins),
+        np.array_split(p_sorted, k_bins),
+        strict=True,
+    ):
+        if chunk_y.size > 0:
+            ace += (chunk_y.size / n) * abs(float(np.mean(chunk_y) - np.mean(chunk_p)))
+    return float(ece), float(ace)
+
+
+def _binary_nll_and_grad(
+    y: np.ndarray,
+    z: np.ndarray,
+    alpha: float,
+    beta: float,
+    l2_slope: float = 0.0,
+) -> tuple[float, np.ndarray]:
+    eta = alpha + beta * z
+    nll = -float(np.mean(y * log_expit(eta) + (1.0 - y) * log_expit(-eta)))
+    diff = expit(eta) - y
+    g_alpha = float(np.mean(diff))
+    g_beta = float(np.mean(diff * z))
+    if l2_slope > 0.0:
+        nll += 0.5 * l2_slope * (beta - 1.0) ** 2
+        g_beta += l2_slope * (beta - 1.0)
+    return nll, np.array([g_alpha, g_beta], dtype=np.float64)
+
+
+def compute_van_calster_calibration(
+    y_true: np.ndarray,
+    logits: np.ndarray,
+) -> VanCalsterCalibration:
+    """Fit Van Calster CITL intercept (slope=1) and joint calibration intercept/slope."""
+    y = np.asarray(y_true, dtype=np.float64).reshape(-1)
+    z = np.clip(
+        np.asarray(logits, dtype=np.float64).reshape(-1), -_LOGIT_CLIP, _LOGIT_CLIP
+    )
+    if y.size == 0 or np.unique(y).size < 2:
+        return VanCalsterCalibration(
+            citl_intercept=float("nan"),
+            slope=float("nan"),
+            joint_intercept=float("nan"),
+            converged=False,
+        )
+
+    # 1. Calibration-in-the-large intercept (fixing slope = 1.0).
+    def citl_obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        eta = float(params[0]) + z
+        nll = -float(np.mean(y * log_expit(eta) + (1.0 - y) * log_expit(-eta)))
+        grad = np.array([float(np.mean(expit(eta) - y))], dtype=np.float64)
+        return nll, grad
+
+    res_citl = minimize(
+        citl_obj,
+        x0=np.array([0.0], dtype=np.float64),
+        method="L-BFGS-B",
+        jac=True,
+        bounds=[(-20.0, 20.0)],
+    )
+    citl_val = float(res_citl.x[0])
+
+    # 2. Joint logistic recalibration (intercept + slope).
+    if float(np.std(z)) < 1e-12:
+        return VanCalsterCalibration(
+            citl_intercept=citl_val,
+            slope=float("nan"),
+            joint_intercept=citl_val,
+            converged=False,
+        )
+
+    def joint_obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        return _binary_nll_and_grad(y, z, float(params[0]), float(params[1]))
+
+    res_joint = minimize(
+        joint_obj,
+        x0=np.array([citl_val, 1.0], dtype=np.float64),
+        method="L-BFGS-B",
+        jac=True,
+        bounds=[(-20.0, 20.0), (-20.0, 20.0)],
+    )
+    return VanCalsterCalibration(
+        citl_intercept=citl_val,
+        slope=float(res_joint.x[1]),
+        joint_intercept=float(res_joint.x[0]),
+        converged=bool(res_citl.success and res_joint.success),
+    )
+
+
+def _validate_eval_arrays(
+    y_true: np.ndarray,
+    logits: np.ndarray,
+    class_names: Sequence[str],
+    mask: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    y = np.asarray(y_true, dtype=np.float64)
+    z = np.asarray(logits, dtype=np.float64)
+    if y.ndim != 2 or z.ndim != 2 or y.shape != z.shape:
+        raise ValueError(
+            f"y_true {y.shape} and logits {z.shape} must be matching 2D (N, C) arrays"
+        )
+    if y.shape[1] != len(class_names):
+        raise ValueError(
+            f"Column count {y.shape[1]} does not match class_names ({len(class_names)})"
+        )
+    if not np.isfinite(z).all():
+        raise ValueError("logits contain NaN or Inf values")
+
+    if mask is None:
+        valid_mask = np.isfinite(y)
+    else:
+        m_arr = np.asarray(mask, dtype=bool)
+        if m_arr.shape != y.shape:
+            raise ValueError(
+                f"mask shape {m_arr.shape} must match y_true shape {y.shape}"
+            )
+        valid_mask = m_arr & np.isfinite(y)
+    valid_vals = y[valid_mask]
+    if valid_vals.size > 0 and not np.all((valid_vals == 0.0) | (valid_vals == 1.0)):
+        raise ValueError("Valid y_true entries must be binary {0, 1}")
+    return y, z, valid_mask
+
+
+def compute_multilabel_metrics(
+    y_true: np.ndarray,
+    logits: np.ndarray,
+    *,
+    class_names: Sequence[str] = PRIMARY_CLASSES,
+    mask: np.ndarray | None = None,
+    n_bins: int = 15,
+) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Compute per-class and macro discrimination and calibration metrics."""
+    y, z, valid_mask = _validate_eval_arrays(y_true, logits, class_names, mask)
+    probs = sigmoid_stable(z)
+
+    rows: list[dict[str, object]] = []
+    for c_idx, cls in enumerate(class_names):
+        vm = valid_mask[:, c_idx]
+        n_valid = int(np.sum(vm))
+        if n_valid == 0:
+            rows.append(
+                {
+                    "class": cls,
+                    "n_valid": 0,
+                    "n_pos": 0,
+                    "prevalence": np.nan,
+                    "auroc": np.nan,
+                    "auprc": np.nan,
+                    "brier": np.nan,
+                    "ece": np.nan,
+                    "ace": np.nan,
+                    "cal_intercept_citl": np.nan,
+                    "cal_slope": np.nan,
+                    "cal_intercept_joint": np.nan,
+                    "cal_converged": False,
+                }
+            )
+            continue
+
+        yc = y[vm, c_idx]
+        zc = z[vm, c_idx]
+        pc = probs[vm, c_idx]
+        n_pos = int(np.sum(yc == 1.0))
+        has_both = n_pos > 0 and n_pos < n_valid
+        auroc = float(roc_auc_score(yc, pc)) if has_both else float("nan")
+        auprc = float(average_precision_score(yc, pc)) if has_both else float("nan")
+        brier = float(np.mean((pc - yc) ** 2))
+        ece, ace = compute_ece_and_ace(yc, pc, n_bins=n_bins)
+        vc = compute_van_calster_calibration(yc, zc)
+        rows.append(
+            {
+                "class": cls,
+                "n_valid": n_valid,
+                "n_pos": n_pos,
+                "prevalence": n_pos / n_valid,
+                "auroc": auroc,
+                "auprc": auprc,
+                "brier": brier,
+                "ece": ece,
+                "ace": ace,
+                "cal_intercept_citl": vc.citl_intercept,
+                "cal_slope": vc.slope,
+                "cal_intercept_joint": vc.joint_intercept,
+                "cal_converged": vc.converged,
+            }
+        )
+
+    per_class_df = pd.DataFrame(rows)
+    active = per_class_df["auroc"].notna()
+
+    def _safe_mean(col: str) -> float:
+        vals = per_class_df.loc[active, col].dropna()
+        return float(vals.mean()) if not vals.empty else float("nan")
+
+    citl_abs = per_class_df.loc[active, "cal_intercept_citl"].dropna().abs()
+    slope_dev = (per_class_df.loc[active, "cal_slope"].dropna() - 1.0).abs()
+    macro: dict[str, float] = {
+        "n_active_classes": float(int(active.sum())),
+        "macro_auroc": _safe_mean("auroc"),
+        "macro_auprc": _safe_mean("auprc"),
+        "macro_brier": _safe_mean("brier"),
+        "macro_ece": _safe_mean("ece"),
+        "macro_ace": _safe_mean("ace"),
+        "macro_cal_intercept_citl": _safe_mean("cal_intercept_citl"),
+        "macro_abs_cal_intercept_citl": (
+            float(citl_abs.mean()) if not citl_abs.empty else float("nan")
+        ),
+        "macro_cal_slope": _safe_mean("cal_slope"),
+        "macro_abs_cal_slope_err": (
+            float(slope_dev.mean()) if not slope_dev.empty else float("nan")
+        ),
+    }
+    return per_class_df, macro
+
+
+def _active_class_indices(y: np.ndarray, valid_mask: np.ndarray) -> tuple[int, ...]:
+    active: list[int] = []
+    for c in range(y.shape[1]):
+        vm = valid_mask[:, c]
+        if not np.any(vm):
+            continue
+        yc = y[vm, c]
+        n_pos = int(np.sum(yc == 1.0))
+        if 0 < n_pos < yc.size:
+            active.append(c)
+    return tuple(active)
+
+
+def _fast_macro_metric(
+    y: np.ndarray,
+    z: np.ndarray,
+    valid_mask: np.ndarray,
+    metric: str,
+    required_classes: tuple[int, ...],
+) -> float:
+    if not required_classes:
+        return float("nan")
+    probs = sigmoid_stable(z)
+    vals: list[float] = []
+    for c in required_classes:
+        vm = valid_mask[:, c]
+        if not np.any(vm):
+            return float("nan")
+        yc = y[vm, c]
+        pc = probs[vm, c]
+        zc = z[vm, c]
+        n_pos = int(np.sum(yc == 1.0))
+        if not (0 < n_pos < yc.size):
+            # Reject bootstrap draw if any active class loses all positives/negatives.
+            return float("nan")
+        if metric == "macro_auroc":
+            v = float(roc_auc_score(yc, pc))
+        elif metric == "macro_auprc":
+            v = float(average_precision_score(yc, pc))
+        elif metric == "macro_brier":
+            v = float(np.mean((pc - yc) ** 2))
+        elif metric == "macro_ece":
+            v = compute_ece_and_ace(yc, pc)[0]
+        elif metric == "macro_ace":
+            v = compute_ece_and_ace(yc, pc)[1]
+        elif metric == "macro_abs_cal_intercept_citl":
+            v = abs(compute_van_calster_calibration(yc, zc).citl_intercept)
+        elif metric == "macro_abs_cal_slope_err":
+            v = abs(compute_van_calster_calibration(yc, zc).slope - 1.0)
+        else:
+            raise ValueError(f"Unsupported bootstrap metric: {metric!r}")
+        if np.isfinite(v):
+            vals.append(v)
+        else:
+            return float("nan")
+    return float(np.mean(vals)) if len(vals) == len(required_classes) else float("nan")
+
+
+def paired_bootstrap_delta(
+    y_true: np.ndarray,
+    logits_a: np.ndarray,
+    logits_b: np.ndarray,
+    *,
+    metric: str = "macro_auroc",
+    class_names: Sequence[str] = PRIMARY_CLASSES,
+    mask: np.ndarray | None = None,
+    groups: Sequence[str] | None = None,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> PairedBootstrapResult:
+    """Compute paired bootstrap delta (model_b minus model_a) with 95% CI.
+
+    When ``groups`` (e.g., ``patient_id``) is supplied, performs cluster
+    resampling at the group level so multiple ECGs from the same patient are
+    sampled together. Only replicates preserving the full-sample active class
+    set are kept so the estimand denominator never shifts across draws.
+    """
+    y, za, vm = _validate_eval_arrays(y_true, logits_a, class_names, mask)
+    _, zb, _ = _validate_eval_arrays(y_true, logits_b, class_names, mask)
+    if n_boot < 10:
+        raise ValueError(f"n_boot must be >= 10, got {n_boot}")
+
+    active_classes = _active_class_indices(y, vm)
+    val_a = _fast_macro_metric(y, za, vm, metric, active_classes)
+    val_b = _fast_macro_metric(y, zb, vm, metric, active_classes)
+    obs_delta = val_b - val_a
+
+    group_buckets: list[np.ndarray] | None = None
+    if groups is not None:
+        if len(groups) != y.shape[0]:
+            raise ValueError(f"len(groups) ({len(groups)}) != n_samples ({y.shape[0]})")
+        by_group: dict[str, list[int]] = {}
+        for row_idx, g in enumerate(groups):
+            by_group.setdefault(str(g), []).append(row_idx)
+        group_buckets = [np.asarray(idxs, dtype=np.int64) for idxs in by_group.values()]
+
+    rng = np.random.default_rng(seed)
+    n = y.shape[0]
+    deltas: list[float] = []
+    for _ in range(n_boot):
+        if group_buckets is not None:
+            g_draw = rng.integers(0, len(group_buckets), size=len(group_buckets))
+            idx = np.concatenate([group_buckets[int(g)] for g in g_draw])
+        else:
+            idx = rng.integers(0, n, size=n)
+        ma = _fast_macro_metric(y[idx], za[idx], vm[idx], metric, active_classes)
+        mb = _fast_macro_metric(y[idx], zb[idx], vm[idx], metric, active_classes)
+        if np.isfinite(ma) and np.isfinite(mb):
+            deltas.append(mb - ma)
+
+    if not deltas:
+        return PairedBootstrapResult(
+            metric=metric,
+            value_a=val_a,
+            value_b=val_b,
+            delta=obs_delta,
+            ci_low=float("nan"),
+            ci_high=float("nan"),
+            p_value=float("nan"),
+            n_boot_valid=0,
+        )
+
+    arr = np.asarray(deltas, dtype=np.float64)
+    ci_low, ci_high = np.percentile(arr, [2.5, 97.5]).tolist()
+    if np.all(arr == 0.0):
+        p_two_sided = 1.0
+    else:
+        n_valid = int(arr.size)
+        p_le = float(1 + np.sum(arr <= 0.0)) / float(n_valid + 1)
+        p_ge = float(1 + np.sum(arr >= 0.0)) / float(n_valid + 1)
+        p_two_sided = min(1.0, 2.0 * min(p_le, p_ge))
+    return PairedBootstrapResult(
+        metric=metric,
+        value_a=val_a,
+        value_b=val_b,
+        delta=obs_delta,
+        ci_low=float(ci_low),
+        ci_high=float(ci_high),
+        p_value=p_two_sided,
+        n_boot_valid=int(arr.size),
+    )
+
+
+def evaluate_site_probe(
+    embeddings: np.ndarray,
+    site_labels: Sequence[str],
+    *,
+    representation: str,
+    n_splits: int = 5,
+    seed: int = 42,
+    c_reg: float = 1.0,
+) -> SiteProbeResult:
+    """Measure hospital identifiability from frozen embeddings via stratified CV."""
+    x = np.asarray(embeddings, dtype=np.float64)
+    if x.ndim != 2 or x.shape[0] == 0:
+        raise ValueError(f"Expected non-empty 2D embeddings, got shape {x.shape}")
+    if not np.isfinite(x).all():
+        raise ValueError("embeddings contain NaN or Inf values")
+
+    labels = np.asarray([str(s) for s in site_labels])
+    if labels.shape[0] != x.shape[0]:
+        raise ValueError(
+            f"len(site_labels) ({labels.shape[0]}) != n_samples ({x.shape[0]})"
+        )
+
+    site_names = tuple(sorted(set(labels.tolist())))
+    if len(site_names) < 2:
+        raise ValueError("Site probe requires at least 2 distinct hospitals")
+    name_to_idx = {name: i for i, name in enumerate(site_names)}
+    y_int = np.asarray([name_to_idx[s] for s in labels], dtype=np.int64)
+
+    min_count = int(min(np.bincount(y_int)))
+    if min_count < n_splits:
+        raise ValueError(
+            f"Smallest site class has {min_count} samples, fewer than n_splits={n_splits}"
+        )
+
+    oof_probs = np.zeros((x.shape[0], len(site_names)), dtype=np.float64)
+    oof_preds = np.zeros(x.shape[0], dtype=np.int64)
+
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    for train_idx, val_idx in cv.split(x, y_int):
+        scaler = StandardScaler()
+        x_tr = scaler.fit_transform(x[train_idx])
+        x_va = scaler.transform(x[val_idx])
+        clf = LogisticRegression(
+            C=c_reg,
+            max_iter=1000,
+            random_state=seed,
+        )
+        clf.fit(x_tr, y_int[train_idx])
+        oof_probs[val_idx] = clf.predict_proba(x_va)
+        oof_preds[val_idx] = clf.predict(x_va)
+
+    per_site_auroc: dict[str, float] = {}
+    for idx, site in enumerate(site_names):
+        y_bin = (y_int == idx).astype(np.int64)
+        per_site_auroc[site] = float(roc_auc_score(y_bin, oof_probs[:, idx]))
+
+    cm = confusion_matrix(y_int, oof_preds, labels=list(range(len(site_names))))
+    return SiteProbeResult(
+        representation=representation,
+        n_samples=int(x.shape[0]),
+        n_sites=len(site_names),
+        accuracy=float(accuracy_score(y_int, oof_preds)),
+        macro_f1=float(f1_score(y_int, oof_preds, average="macro")),
+        macro_ovr_auroc=float(np.mean(list(per_site_auroc.values()))),
+        per_site_auroc=per_site_auroc,
+        site_names=site_names,
+        confusion_matrix=tuple(tuple(int(v) for v in row) for row in cm.tolist()),
+    )
+
+
+__all__ = [
+    "PairedBootstrapResult",
+    "SiteProbeResult",
+    "VanCalsterCalibration",
+    "compute_ece_and_ace",
+    "compute_multilabel_metrics",
+    "compute_van_calster_calibration",
+    "evaluate_site_probe",
+    "logit_stable",
+    "paired_bootstrap_delta",
+    "sigmoid_stable",
+]
