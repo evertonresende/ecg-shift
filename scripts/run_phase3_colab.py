@@ -678,6 +678,17 @@ def main() -> None:
         chap_logits,
         chap_eval_by_rep,
     )
+    pd.DataFrame(chap_rows).to_csv(
+        preds_dir / "chapman_replicates_checkpoint.csv", index=False
+    )
+    pd.DataFrame(chap_pc_rows).to_csv(
+        preds_dir / "chapman_per_class_checkpoint.csv", index=False
+    )
+    print(
+        f"[Phase 3] Chapman-Shaoxing complete in {time.perf_counter() - t_start:.1f}s "
+        f"({len(chap_rows)} replicate rows). Starting Ningbo...",
+        flush=True,
+    )
 
     ningbo_draws = generate_paired_target_draws(
         ningbo.record_ids,
@@ -876,10 +887,49 @@ def main() -> None:
         else pd.DataFrame()
     )
 
+    # Chapman-Shaoxing 5-class uncontaminated sensitivity slice (excl. LBBB due to
+    # upstream PhysioNet ConditionNames_SNOMED-CT.csv LAFB/LPFB -> LBBB collapse).
+    chap_pc_df = pd.DataFrame(chap_pc_rows)
+    chap_5c_df = pd.DataFrame()
+    if not chap_pc_df.empty:
+        sub5 = chap_pc_df[chap_pc_df["class"] != "LBBB"].copy()
+        per_rep_5 = sub5.groupby(["method", "budget", "replicate"], as_index=False).agg(
+            macro_auroc_5c=("auroc", "mean"),
+            macro_auprc_5c=("auprc", "mean"),
+            macro_brier_5c=("brier", "mean"),
+            macro_ece_5c=("ece", "mean"),
+        )
+        rows_5c: list[dict[str, object]] = []
+        for (method, budget), grp in per_rep_5.groupby(
+            ["method", "budget"], sort=False
+        ):
+            r5: dict[str, object] = {
+                "eval_cohort": "Chapman-Shaoxing (5-class excl. LBBB)",
+                "method": str(method),
+                "budget": str(budget),
+                "n_replicates": len(grp),
+            }
+            for col in (
+                "macro_auroc_5c",
+                "macro_auprc_5c",
+                "macro_brier_5c",
+                "macro_ece_5c",
+            ):
+                vals = grp[col].dropna().to_numpy(dtype=np.float64)
+                r5[f"{col}_mean"] = (
+                    round(float(np.mean(vals)), 4) if vals.size > 0 else np.nan
+                )
+                r5[f"{col}_sd"] = (
+                    round(float(np.std(vals, ddof=1)), 4) if vals.size > 1 else np.nan
+                )
+            rows_5c.append(r5)
+        chap_5c_df = pd.DataFrame(rows_5c)
+
     outputs = {
         "phase3_replicates": rep_df,
         "phase3_per_class": pc_all_df,
         "phase3_ladder_summary": summary_df,
+        "phase3_chapman_5class_sensitivity": chap_5c_df,
         "phase3_ningbo_af_or_afl": pd.DataFrame(ningbo_af_rows),
         "phase3_bootstrap_holm": boot_df,
         "phase3_sb_hr_zone_decomposition": sb_decomp_df,
