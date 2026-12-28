@@ -17,6 +17,7 @@ from ecg_shift.training import (
     LockedCohortAccessError,
     SourceTrainConfig,
     apply_bcts,
+    apply_saerens_prior_shift,
     fit_bcts,
     generate_paired_target_draws,
     load_cohort_shards_in_memory,
@@ -113,6 +114,10 @@ def test_saerens_em_recovers_target_prior_without_labels() -> None:
     em = saerens_em_prior_shift(source_logits, pi_source, is_logits=True)
     assert all(em.converged)
     assert np.max(np.abs(em.estimated_target_priors - pi_target)) < 0.02
+
+    # Inductive application via apply_saerens_prior_shift matches in-sample shift exactly.
+    inductive = apply_saerens_prior_shift(source_logits[:100], em)
+    assert np.allclose(inductive, em.adjusted_logits[:100], atol=1e-12)
 
     # Calibration intercept (CITL) on heavily shifted SB (0.03 -> 0.38) should collapse to ~0.
     vc_before = compute_van_calster_calibration(y_t[:, 1], source_logits[:, 1])

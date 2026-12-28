@@ -12,10 +12,22 @@ import numpy as np
 import pytest
 
 from ecg_shift.constants import PRIMARY_CLASSES
-from ecg_shift.models import XResNet1D101, torch_available
+from ecg_shift.models import (
+    ECGJEPAEncoder,
+    ECGJEPAEncoderConfig,
+    ECGJEPAForClassification,
+    XResNet1D101,
+    torch_available,
+)
 from ecg_shift.training import (
+    AdaptationTrainConfig,
     CohortTensorBundle,
+    LabelBudgetLedger,
+    PairedTargetDraw,
     SourceTrainConfig,
+    adapt_ecg_jepa_lora,
+    adapt_full_finetune,
+    adapt_linear_head,
     apply_adabn,
     predict_logits_and_embeddings,
     save_checkpoint_safetensors,
@@ -112,3 +124,94 @@ def test_source_trainer_adabn_and_safetensors_end_to_end(tmp_path: Path) -> None
     ckpt_file = tmp_path / "model.safetensors"
     sha = save_checkpoint_safetensors(model, ckpt_file, metadata={"step": 1})
     assert ckpt_file.is_file() and len(sha) == 64
+
+    # Phase 3 rungs L3 linear, L4 LoRA Arm S with fp32 merge parity, and L5 pool-only guard.
+    draw_small = PairedTargetDraw(
+        budget=8,
+        replicate=0,
+        adapt_ids=target_b.record_ids[:8],
+        eval_ids=target_b.record_ids[8:],
+    )
+    draw_pool = PairedTargetDraw(
+        budget="pool",
+        replicate=0,
+        adapt_ids=target_b.record_ids[:8],
+        eval_ids=target_b.record_ids[8:],
+    )
+    adapt_cfg = AdaptationTrainConfig(
+        epochs=1,
+        batch_size=4,
+        grad_accum_steps=1,
+        lr=1e-3,
+        use_amp=(device == "cuda"),
+        seed=42,
+    )
+    l3_ledger = LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=8)
+    l3_out = adapt_linear_head(
+        model, target_b, draw_small, l3_ledger, adapt_cfg, device=device
+    )
+    assert l3_out.n_labels_spent == 8
+    assert l3_out.eval_logits.shape == (4, 6)
+
+    # L5 must refuse few-shot budgets and succeed only on budget='pool'.
+    l5_bad_ledger = LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=8)
+    with pytest.raises(ValueError, match="restricted to budget='pool'"):
+        adapt_full_finetune(
+            model, target_b, draw_small, l5_bad_ledger, adapt_cfg, device=device
+        )
+    l5_ledger = LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=None)
+    l5_out = adapt_full_finetune(
+        model, target_b, draw_pool, l5_ledger, adapt_cfg, device=device
+    )
+    assert l5_out.n_labels_spent == 8 and l5_out.eval_logits.shape == (4, 6)
+
+    # Tiny 2-block ECG-JEPA LoRA Arm S (deterministic under altered RNG) + Arm B
+    tiny_jepa = ECGJEPAForClassification(
+        ECGJEPAEncoder(ECGJEPAEncoderConfig(embed_dim=64, depth=2, num_heads=4)),
+        num_classes=6,
+    )
+    cfg_accum3 = AdaptationTrainConfig(
+        epochs=1,
+        batch_size=2,
+        grad_accum_steps=3,
+        lr=1e-3,
+        use_amp=(device == "cuda"),
+        seed=42,
+    )
+    torch.manual_seed(111)
+    l4_s1 = adapt_ecg_jepa_lora(
+        tiny_jepa,
+        target_b,
+        draw_small,
+        LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=8),
+        cfg_accum3,
+        arm="S",
+        device=device,
+    )
+    torch.manual_seed(999)
+    l4_s2 = adapt_ecg_jepa_lora(
+        tiny_jepa,
+        target_b,
+        draw_small,
+        LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=8),
+        cfg_accum3,
+        arm="S",
+        device=device,
+    )
+    assert l4_s1.rung == "L4_lora_arm_S"
+    assert l4_s1.n_labels_spent == 8
+    assert l4_s1.merge_max_abs_diff is not None and l4_s1.merge_max_abs_diff < 1e-4
+    assert np.allclose(l4_s1.eval_logits, l4_s2.eval_logits, atol=1e-5)
+
+    l4_b = adapt_ecg_jepa_lora(
+        tiny_jepa,
+        target_b,
+        draw_small,
+        LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=8),
+        adapt_cfg,
+        arm="B",
+        device=device,
+        reinit_head=True,
+    )
+    assert l4_b.rung == "L4_lora_arm_B"
+    assert l4_b.merge_max_abs_diff is not None and l4_b.merge_max_abs_diff < 1e-4

@@ -193,8 +193,25 @@ class SaerensEMResult:
     adjusted_logits: np.ndarray
     estimated_target_priors: np.ndarray
     source_priors: np.ndarray
+    delta_logits: np.ndarray
     n_iters: tuple[int, ...]
     converged: tuple[bool, ...]
+
+
+def apply_saerens_prior_shift(
+    logits: np.ndarray,
+    em_result: SaerensEMResult,
+) -> np.ndarray:
+    """Inductively apply learned Saerens EM log-odds shift to held-out logits."""
+    z = np.asarray(logits, dtype=np.float64)
+    if z.ndim != 2 or z.shape[1] != em_result.delta_logits.shape[0]:
+        raise ValueError(
+            f"Expected 2D logits with C={em_result.delta_logits.shape[0]}, "
+            f"got shape {z.shape}"
+        )
+    if not np.isfinite(z).all():
+        raise ValueError("logits contain NaN or Inf values")
+    return z + em_result.delta_logits[None, :]
 
 
 def saerens_em_prior_shift(
@@ -236,6 +253,7 @@ def saerens_em_prior_shift(
     n_classes = arr.shape[1]
     adj_logits = np.empty_like(base_logits, dtype=np.float64)
     est_priors = np.empty(n_classes, dtype=np.float64)
+    delta_logits = np.empty(n_classes, dtype=np.float64)
     iters_list: list[int] = []
     conv_list: list[bool] = []
 
@@ -258,9 +276,10 @@ def saerens_em_prior_shift(
             pi_t = pi_next
 
         # Exact closed-form log-odds shift matching converged EM posterior.
-        delta_logit = np.log(pi_t / (1.0 - pi_t)) - np.log(pi_s / (1.0 - pi_s))
-        adj_logits[:, c] = base_logits[:, c] + delta_logit
+        delta = float(np.log(pi_t / (1.0 - pi_t)) - np.log(pi_s / (1.0 - pi_s)))
+        adj_logits[:, c] = base_logits[:, c] + delta
         est_priors[c] = pi_t
+        delta_logits[c] = delta
         iters_list.append(n_it)
         conv_list.append(converged)
 
@@ -268,6 +287,7 @@ def saerens_em_prior_shift(
         adjusted_logits=adj_logits,
         estimated_target_priors=est_priors,
         source_priors=priors_s.copy(),
+        delta_logits=delta_logits,
         n_iters=tuple(iters_list),
         converged=tuple(conv_list),
     )
@@ -400,6 +420,7 @@ __all__ = [
     "ReadPurpose",
     "SaerensEMResult",
     "apply_bcts",
+    "apply_saerens_prior_shift",
     "fit_bcts",
     "generate_paired_target_draws",
     "saerens_em_prior_shift",

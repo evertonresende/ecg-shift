@@ -1,5 +1,18 @@
-"""Training, label-budget accounting, and calibration routines."""
+"""Training, label-budget accounting, calibration, and L0-L5 adaptation routines."""
 
+from ecg_shift.training.adaptation import (
+    AdaptationOutcome,
+    AdaptationTrainConfig,
+    LoRAArm,
+    adapt_ecg_jepa_lora,
+    adapt_full_finetune,
+    adapt_linear_head,
+    adapt_linear_head_on_features,
+    run_l2_bcts_adaptation,
+    subset_bundle_by_record_ids,
+    summarize_ladder_replicates,
+    validate_draw_disjointness,
+)
 from ecg_shift.training.calibration import (
     BCTSParameters,
     BudgetSpec,
@@ -10,6 +23,7 @@ from ecg_shift.training.calibration import (
     ReadPurpose,
     SaerensEMResult,
     apply_bcts,
+    apply_saerens_prior_shift,
     fit_bcts,
     generate_paired_target_draws,
     saerens_em_prior_shift,
@@ -26,24 +40,36 @@ from ecg_shift.training.source_trainer import (
 )
 
 __all__ = [
+    "AdaptationOutcome",
+    "AdaptationTrainConfig",
     "ArrayECGDataset",
     "BCTSParameters",
     "BudgetSpec",
     "CohortTensorBundle",
     "LabelBudgetExceededError",
     "LabelBudgetLedger",
+    "LoRAArm",
     "LockedCohortAccessError",
     "PairedTargetDraw",
     "ReadPurpose",
     "SaerensEMResult",
     "SourceTrainConfig",
+    "adapt_ecg_jepa_lora",
+    "adapt_full_finetune",
+    "adapt_linear_head",
+    "adapt_linear_head_on_features",
     "apply_adabn",
     "apply_bcts",
+    "apply_saerens_prior_shift",
     "fit_bcts",
     "generate_paired_target_draws",
     "load_cohort_shards_in_memory",
     "predict_logits_and_embeddings",
+    "run_l2_bcts_adaptation",
     "saerens_em_prior_shift",
     "save_checkpoint_safetensors",
+    "subset_bundle_by_record_ids",
+    "summarize_ladder_replicates",
     "train_source_classifier",
+    "validate_draw_disjointness",
 ]

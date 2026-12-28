@@ -404,8 +404,8 @@ if _TORCH_AVAILABLE:
                     loss = _masked_bce_loss(logits, y_dev, m_dev)
 
                 step_now = (batch_idx % accum == 0) or (batch_idx == n_loader)
-                rem = n_loader % accum
-                in_window = rem if (batch_idx == n_loader and rem != 0) else accum
+                win_start = ((batch_idx - 1) // accum) * accum + 1
+                in_window = min(accum, n_loader - win_start + 1)
                 scaled_loss = loss / float(in_window)
                 scaler.scale(scaled_loss).backward()
 
