@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.Python
+
+# Environments
+.venv/
+venv/
+ENV/
+
+# Caches and tool artifacts
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+docs/_build/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Data, signals, outputs, and model weights
+/data/
+/outputs/
+*.parquet
+*.npy
+*.npz
+*.dat
+*.hea
+*.wfdb
+*.pth
+*.pt
+*.safetensors

@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ecg-shift"
+version = "0.1.0"
+description = "Cross-hospital ECG distribution shift benchmark and wfdb FLAC storage study"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "pyarrow",
+    "scikit-learn",
+    "matplotlib",
+    "tableone",
+    "wfdb @ git+https://github.com/MIT-LCP/wfdb-python.git@c22b3e0",
+]
+
+[project.optional-dependencies]
+cloud = [
+    "aiohttp",
+    "physionet",
+]
+ml = [
+    "torch>=2.4",
+    "peft>=0.13",
+    "safetensors>=0.4",
+    "huggingface-hub>=0.25",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ecg_shift"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
