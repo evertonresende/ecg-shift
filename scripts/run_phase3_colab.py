@@ -33,7 +33,11 @@ import pandas as pd
 import torch
 from safetensors.torch import load_file
 
-from ecg_shift.constants import INDEPENDENT_8_LEADS, PRIMARY_CLASSES, TARGET_FS_HZ
+from ecg_shift.constants import (
+    DEFAULT_SAMPLING_RATE_HZ,
+    INDEPENDENT_8_LEADS,
+    PRIMARY_CLASSES,
+)
 from ecg_shift.evaluation import (
     compute_multilabel_metrics,
     decompose_sb_error_by_hr_zone,
@@ -528,7 +532,7 @@ def _xqrs_worker(sig_f16: np.ndarray) -> float:
     res = estimate_hr_xqrs(
         np.asarray(sig_f16, dtype=np.float64),
         INDEPENDENT_8_LEADS,
-        float(TARGET_FS_HZ),
+        float(DEFAULT_SAMPLING_RATE_HZ),
     )
     return float(res.hr_bpm) if res.hr_bpm is not None else float("nan")
 
