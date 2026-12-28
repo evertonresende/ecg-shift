@@ -12,10 +12,17 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ecg_shift.constants import (
+    DEFAULT_SAMPLING_RATE_HZ,
+    INDEPENDENT_8_LEADS,
+    PRIMARY_CLASSES,
+)
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _TBD_RE = re.compile(r"\b(?:TBD|TODO)[A-Z0-9_]*\b", re.IGNORECASE)
@@ -53,9 +60,39 @@ _REQUIRED_ADAPT_KEYS: tuple[str, ...] = (
     "L5_full_ft_pool_only",
     "L5_xresnet_epochs",
     "L5_xresnet_lr",
+    "L5_xresnet_weight_decay",
     "L5_jepa_epochs",
     "L5_jepa_lr",
     "L5_jepa_encoder_lr",
+    "L5_jepa_weight_decay",
+)
+_POS_INT_ADAPT_KEYS: tuple[str, ...] = (
+    "L1_adabn_batch_size",
+    "L3_linear_epochs_256",
+    "L3_linear_epochs_1024",
+    "L3_linear_epochs_pool",
+    "L4_lora_r",
+    "L4_lora_alpha",
+    "L4_lora_epochs_256",
+    "L4_lora_epochs_1024",
+    "L4_lora_epochs_pool",
+    "L5_xresnet_epochs",
+    "L5_jepa_epochs",
+)
+_POS_FLOAT_ADAPT_KEYS: tuple[str, ...] = (
+    "L3_linear_lr",
+    "L4_lora_lr",
+    "L4_merge_fp32_tol",
+    "L5_xresnet_lr",
+    "L5_jepa_lr",
+    "L5_jepa_encoder_lr",
+)
+_NONNEG_FLOAT_ADAPT_KEYS: tuple[str, ...] = (
+    "L2_bcts_l2_reg",
+    "L3_linear_weight_decay",
+    "L4_lora_weight_decay",
+    "L5_xresnet_weight_decay",
+    "L5_jepa_weight_decay",
 )
 
 
@@ -88,7 +125,7 @@ def _load_config_dict(config_path: Path) -> dict[str, Any]:
     raw = config_path.read_text(encoding="utf-8")
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError as json_exc:
+    except json.JSONDecodeError:
         try:
             import yaml
         except ImportError as exc:
@@ -101,7 +138,7 @@ def _load_config_dict(config_path: Path) -> dict[str, Any]:
         except yaml.YAMLError as yaml_exc:
             raise ProtocolFreezeError(
                 f"Failed to parse config {config_path}: {yaml_exc}"
-            ) from json_exc
+            ) from yaml_exc
     if not isinstance(parsed, dict):
         raise ProtocolFreezeError(
             f"Config {config_path} must deserialize to a mapping, got {type(parsed)}"
@@ -164,6 +201,59 @@ def _validate_frozen_content(proto_text: str, cfg: dict[str, Any], cfg_p: Path) 
             "Gate 2 locked: dataset must set allow_retuning=false and "
             "single_pass_only=true"
         )
+    exp_rec = ds.get("expected_records")
+    if not isinstance(exp_rec, int) or isinstance(exp_rec, bool) or exp_rec != 10344:
+        raise ProtocolFreezeError(
+            f"Gate 2 locked: dataset.expected_records must be 10344, got {exp_rec!r}"
+        )
+
+    sig = cfg.get("signal")
+    if not isinstance(sig, dict):
+        raise ProtocolFreezeError("Gate 2 locked: missing signal section")
+    if sig.get("leads") != list(INDEPENDENT_8_LEADS):
+        raise ProtocolFreezeError("Gate 2 locked: signal.leads must match canonical 8")
+    if sig.get("sampling_rate_hz") != DEFAULT_SAMPLING_RATE_HZ:
+        raise ProtocolFreezeError(
+            f"Gate 2 locked: signal.sampling_rate_hz must be {DEFAULT_SAMPLING_RATE_HZ}"
+        )
+    if sig.get("expected_samples") != DEFAULT_SAMPLING_RATE_HZ * 10:
+        raise ProtocolFreezeError("Gate 2 locked: signal.expected_samples must be 2500")
+    if sig.get("units") != "mV" or sig.get("per_record_zscore") is not False:
+        raise ProtocolFreezeError(
+            "Gate 2 locked: signal must enforce units='mV' and per_record_zscore=false"
+        )
+
+    cls_cfg = cfg.get("classes")
+    if not isinstance(cls_cfg, dict) or cls_cfg.get("primary") != list(PRIMARY_CLASSES):
+        raise ProtocolFreezeError(
+            "Gate 2 locked: classes.primary must match canonical PRIMARY_CLASSES"
+        )
+
+    pdraws = cfg.get("paired_draws")
+    if not isinstance(pdraws, dict):
+        raise ProtocolFreezeError("Gate 2 locked: missing paired_draws section")
+    pfrac = pdraws.get("pool_fraction")
+    if (
+        not isinstance(pfrac, (int, float))
+        or isinstance(pfrac, bool)
+        or not (0.0 < float(pfrac) < 1.0)
+    ):
+        raise ProtocolFreezeError(
+            "Gate 2 locked: paired_draws.pool_fraction must be in (0, 1)"
+        )
+    budgets = pdraws.get("budgets")
+    reps = pdraws.get("replicates")
+    if not isinstance(budgets, list) or not budgets or not isinstance(reps, dict):
+        raise ProtocolFreezeError(
+            "Gate 2 locked: paired_draws must define non-empty budgets and replicates"
+        )
+    for b in budgets:
+        rk = str(b)
+        rv = reps.get(rk)
+        if not isinstance(rv, int) or isinstance(rv, bool) or rv < 1:
+            raise ProtocolFreezeError(
+                f"Gate 2 locked: paired_draws.replicates[{rk!r}] must be int >= 1"
+            )
 
     ckpts = cfg.get("source_checkpoints")
     if not isinstance(ckpts, dict):
@@ -174,6 +264,22 @@ def _validate_frozen_content(proto_text: str, cfg: dict[str, Any], cfg_p: Path) 
             raise ProtocolFreezeError(
                 f"Gate 2 locked: source_checkpoints.{key} must be a 64-hex SHA-256, "
                 f"got {ckpts.get(key)!r}"
+            )
+    priors = ckpts.get("source_priors_ptbxl_train")
+    if not isinstance(priors, dict):
+        raise ProtocolFreezeError(
+            "Gate 2 locked: missing source_checkpoints.source_priors_ptbxl_train"
+        )
+    for cls_name in PRIMARY_CLASSES:
+        pv = priors.get(cls_name)
+        if (
+            not isinstance(pv, (int, float))
+            or isinstance(pv, bool)
+            or not math.isfinite(float(pv))
+            or not (0.0 < float(pv) < 1.0)
+        ):
+            raise ProtocolFreezeError(
+                f"Gate 2 locked: source_priors_ptbxl_train.{cls_name} must be in (0, 1)"
             )
 
     adapt = cfg.get("frozen_adaptation_hyperparameters")
@@ -186,14 +292,72 @@ def _validate_frozen_content(proto_text: str, cfg: dict[str, Any], cfg_p: Path) 
         raise ProtocolFreezeError(
             f"Gate 2 locked: missing frozen hyperparameters: {missing_adapt[:5]}"
         )
+    if adapt.get("L1_inductive_unlabeled_pool") is not True:
+        raise ProtocolFreezeError(
+            "Gate 2 locked: L1_inductive_unlabeled_pool must be true"
+        )
     if adapt.get("L5_full_ft_pool_only") is not True:
         raise ProtocolFreezeError("Gate 2 locked: L5_full_ft_pool_only must be true")
+    for k in _POS_INT_ADAPT_KEYS:
+        v = adapt.get(k)
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            raise ProtocolFreezeError(f"Gate 2 locked: {k} must be int >= 1, got {v!r}")
+    for k in _POS_FLOAT_ADAPT_KEYS:
+        v = adapt.get(k)
+        if (
+            not isinstance(v, (int, float))
+            or isinstance(v, bool)
+            or not math.isfinite(float(v))
+            or float(v) <= 0.0
+        ):
+            raise ProtocolFreezeError(f"Gate 2 locked: {k} must be > 0, got {v!r}")
+    for k in _NONNEG_FLOAT_ADAPT_KEYS:
+        v = adapt.get(k)
+        if (
+            not isinstance(v, (int, float))
+            or isinstance(v, bool)
+            or not math.isfinite(float(v))
+            or float(v) < 0.0
+        ):
+            raise ProtocolFreezeError(f"Gate 2 locked: {k} must be >= 0, got {v!r}")
+    drop = adapt.get("L4_lora_dropout")
+    if (
+        not isinstance(drop, (int, float))
+        or isinstance(drop, bool)
+        or not (0.0 <= float(drop) < 1.0)
+    ):
+        raise ProtocolFreezeError(
+            f"Gate 2 locked: L4_lora_dropout must be in [0, 1), got {drop!r}"
+        )
+    tmods = adapt.get("L4_lora_target_modules")
+    if (
+        not isinstance(tmods, list)
+        or not tmods
+        or not all(isinstance(m, str) and m.strip() for m in tmods)
+    ):
+        raise ProtocolFreezeError(
+            "Gate 2 locked: L4_lora_target_modules must be a non-empty list of strings"
+        )
 
     inf = cfg.get("inference")
     if not isinstance(inf, dict):
         raise ProtocolFreezeError("Gate 2 locked: missing inference section")
+    if inf.get("fwer_adjustment") != "holm_bonferroni":
+        raise ProtocolFreezeError(
+            "Gate 2 locked: inference.fwer_adjustment must be 'holm_bonferroni'"
+        )
+    n_boot = inf.get("bootstrap_replicates")
+    if not isinstance(n_boot, int) or isinstance(n_boot, bool) or n_boot < 100:
+        raise ProtocolFreezeError(
+            "Gate 2 locked: inference.bootstrap_replicates must be int >= 100"
+        )
     margin = inf.get("h4_non_inferiority_margin_auroc")
-    if not isinstance(margin, (int, float)) or isinstance(margin, bool) or margin <= 0:
+    if (
+        not isinstance(margin, (int, float))
+        or isinstance(margin, bool)
+        or not math.isfinite(float(margin))
+        or float(margin) <= 0.0
+    ):
         raise ProtocolFreezeError(
             "Gate 2 locked: inference.h4_non_inferiority_margin_auroc must be > 0"
         )

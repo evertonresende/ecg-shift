@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import multiprocessing
 import os
 import sys
 import time
@@ -554,7 +555,8 @@ def _compute_or_load_eval_xqrs_hr(
 
     n_workers = min(8, max(1, os.cpu_count() or 2))
     signals = [eval_bundle.signals_f16[i] for i in range(len(eval_bundle.record_ids))]
-    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx) as pool:
         hrs = list(pool.map(_xqrs_worker, signals, chunksize=64))
     hr_arr = np.asarray(hrs, dtype=np.float64)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -571,6 +573,9 @@ def _persist_eval_logits(
     bundle: CohortTensorBundle,
     eval_logits_map: dict[tuple[str, str, int], np.ndarray],
     eval_by_rep: dict[int, tuple[str, ...]],
+    *,
+    persist_subdir: str = "phase3_predictions",
+    extra_record_maps: dict[str, dict[str, object]] | None = None,
 ) -> None:
     """Persist per-replicate evaluation logits as compact parquets for offline Phase 5."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -582,6 +587,9 @@ def _persist_eval_logits(
             "age_years": eval_b.age_years,
             "af_or_afl": eval_b.af_or_afl,
         }
+        if extra_record_maps:
+            for col_name, mapping in extra_record_maps.items():
+                data[col_name] = [mapping[rid] for rid in eval_b.record_ids]
         for c_idx, cls in enumerate(PRIMARY_CLASSES):
             data[f"y_{cls}"] = eval_b.labels[:, c_idx]
             data[f"mask_{cls}"] = eval_b.masks[:, c_idx]
@@ -593,7 +601,7 @@ def _persist_eval_logits(
                 data[f"{prefix}_logit_{cls}"] = arr[:, c_idx].astype(np.float32)
         p_file = out_dir / f"{cohort_slug}_rep{rep}_eval_logits.parquet"
         pd.DataFrame(data).to_parquet(p_file, index=False)
-        _copy_if_persist(p_file, persist_dir, "phase3_predictions")
+        _copy_if_persist(p_file, persist_dir, persist_subdir)
 
 
 def main() -> None:

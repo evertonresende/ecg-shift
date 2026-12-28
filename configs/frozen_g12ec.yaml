@@ -33,7 +33,15 @@
   "source_checkpoints": {
     "xresnet1d101_sha256": "c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0",
     "ecg_jepa_ft_sha256": "c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026",
-    "ecg_jepa_ssl_sha256": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+    "ecg_jepa_ssl_sha256": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e",
+    "source_priors_ptbxl_train": {
+      "AF": 0.06952977,
+      "SB": 0.02916691,
+      "STach": 0.03795143,
+      "1AVB": 0.03640122,
+      "LBBB": 0.02457369,
+      "RBBB": 0.02480335
+    }
   },
   "frozen_adaptation_hyperparameters": {
     "L1_inductive_unlabeled_pool": true,
@@ -57,9 +65,11 @@
     "L5_full_ft_pool_only": true,
     "L5_xresnet_epochs": "TBD_AFTER_PHASE3",
     "L5_xresnet_lr": "TBD_AFTER_PHASE3",
+    "L5_xresnet_weight_decay": "TBD_AFTER_PHASE3",
     "L5_jepa_epochs": "TBD_AFTER_PHASE3",
     "L5_jepa_lr": "TBD_AFTER_PHASE3",
-    "L5_jepa_encoder_lr": "TBD_AFTER_PHASE3"
+    "L5_jepa_encoder_lr": "TBD_AFTER_PHASE3",
+    "L5_jepa_weight_decay": "TBD_AFTER_PHASE3"
   },
   "inference": {
     "bootstrap_replicates": 1000,

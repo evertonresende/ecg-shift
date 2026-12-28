@@ -239,9 +239,30 @@ def test_gate2_protocol_freeze_lock_and_tamper_detection(tmp_path: Path) -> None
     valid_cfg["status"] = "FROZEN"
     valid_cfg["source_checkpoints"]["xresnet1d101_sha256"] = valid_sha
     valid_cfg["source_checkpoints"]["ecg_jepa_ft_sha256"] = valid_sha
-    for k, v in list(valid_cfg["frozen_adaptation_hyperparameters"].items()):
-        if isinstance(v, str) and "TBD" in v:
-            valid_cfg["frozen_adaptation_hyperparameters"][k] = 0.001
+    valid_hp = {
+        "L2_bcts_l2_reg": 0.0001,
+        "L3_linear_epochs_256": 25,
+        "L3_linear_epochs_1024": 25,
+        "L3_linear_epochs_pool": 15,
+        "L3_linear_lr": 0.003,
+        "L3_linear_weight_decay": 0.0001,
+        "L4_lora_r": 8,
+        "L4_lora_alpha": 16,
+        "L4_lora_dropout": 0.05,
+        "L4_lora_lr": 0.0003,
+        "L4_lora_weight_decay": 0.01,
+        "L4_lora_epochs_256": 15,
+        "L4_lora_epochs_1024": 12,
+        "L4_lora_epochs_pool": 8,
+        "L5_xresnet_epochs": 15,
+        "L5_xresnet_lr": 0.0003,
+        "L5_xresnet_weight_decay": 0.01,
+        "L5_jepa_epochs": 8,
+        "L5_jepa_lr": 0.0003,
+        "L5_jepa_encoder_lr": 0.00003,
+        "L5_jepa_weight_decay": 0.01,
+    }
+    valid_cfg["frozen_adaptation_hyperparameters"].update(valid_hp)
 
     # 1. DRAFT + substring spoof of FROZEN in body must fail.
     proto.write_text(
@@ -274,6 +295,19 @@ def test_gate2_protocol_freeze_lock_and_tamper_detection(tmp_path: Path) -> None
     bad_sha_cfg["source_checkpoints"]["xresnet1d101_sha256"] = "not-a-sha"
     cfg.write_text(json.dumps(bad_sha_cfg), encoding="utf-8")
     with pytest.raises(ProtocolFreezeError, match="64-hex SHA-256"):
+        write_gate2_lockfile(protocol_path=proto, config_path=cfg, lockfile_path=lock)
+
+    # 3b. Transductive L1 or bare-string LoRA target_modules must be rejected.
+    bad_l1 = json.loads(json.dumps(valid_cfg))
+    bad_l1["frozen_adaptation_hyperparameters"]["L1_inductive_unlabeled_pool"] = False
+    cfg.write_text(json.dumps(bad_l1), encoding="utf-8")
+    with pytest.raises(ProtocolFreezeError, match="L1_inductive_unlabeled_pool"):
+        write_gate2_lockfile(protocol_path=proto, config_path=cfg, lockfile_path=lock)
+
+    bad_mods = json.loads(json.dumps(valid_cfg))
+    bad_mods["frozen_adaptation_hyperparameters"]["L4_lora_target_modules"] = "qkv"
+    cfg.write_text(json.dumps(bad_mods), encoding="utf-8")
+    with pytest.raises(ProtocolFreezeError, match="list of strings"):
         write_gate2_lockfile(protocol_path=proto, config_path=cfg, lockfile_path=lock)
 
     # 4. Fully valid frozen bundle passes Gate 2 verification.
@@ -320,3 +354,174 @@ def test_plot_sb_hr_zone_decomposition_writes_png(tmp_path: Path) -> None:
         tmp_path / "sb_hr_decomp.png",
     )
     assert out.is_file() and out.stat().st_size > 1000
+
+
+def test_phase4_config_builder_and_h4_non_inferiority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Phase 4 runner helpers map frozen YAML, stage G12EC shards, and verify gate."""
+    import sys
+
+    import wfdb
+
+    from ecg_shift.constants import CANONICAL_12_LEADS
+    from ecg_shift.training import CohortTensorBundle, load_cohort_shards_in_memory
+
+    scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import run_phase1_colab
+    from run_phase4_g12ec import (
+        _evaluate_slice,
+        _stage_and_pack_g12ec,
+        build_phase4_adapt_config,
+        evaluate_h4_non_inferiority,
+    )
+    from run_phase4_g12ec import main as phase4_main
+
+    repo_root = Path(__file__).resolve().parents[1]
+    frozen = json.loads(
+        (repo_root / "configs" / "frozen_g12ec.yaml").read_text(encoding="utf-8")
+    )
+    frozen["status"] = "FROZEN"
+    frozen["frozen_adaptation_hyperparameters"].update(
+        {
+            "L2_bcts_l2_reg": 0.0001,
+            "L3_linear_epochs_256": 25,
+            "L3_linear_epochs_1024": 25,
+            "L3_linear_epochs_pool": 15,
+            "L3_linear_lr": 0.003,
+            "L3_linear_weight_decay": 0.0001,
+            "L4_lora_r": 8,
+            "L4_lora_alpha": 16,
+            "L4_lora_dropout": 0.05,
+            "L4_lora_lr": 0.0003,
+            "L4_lora_weight_decay": 0.01,
+            "L4_lora_epochs_256": 15,
+            "L4_lora_epochs_1024": 12,
+            "L4_lora_epochs_pool": 8,
+            "L5_xresnet_epochs": 15,
+            "L5_xresnet_lr": 0.0003,
+            "L5_xresnet_weight_decay": 0.01,
+            "L5_jepa_epochs": 8,
+            "L5_jepa_lr": 0.0003,
+            "L5_jepa_encoder_lr": 0.00003,
+            "L5_jepa_weight_decay": 0.01,
+        }
+    )
+
+    l4_cfg = build_phase4_adapt_config(
+        frozen, budget=1024, rung="L4", model_family="ecg_jepa", seed=7
+    )
+    assert l4_cfg.epochs == 12
+    assert l4_cfg.lora_r == 8 and l4_cfg.target_modules == ("qkv", "proj")
+    l5_jepa = build_phase4_adapt_config(
+        frozen, budget="pool", rung="L5", model_family="ecg_jepa", seed=7
+    )
+    assert l5_jepa.encoder_lr == 3e-5 and l5_jepa.weight_decay == 0.01
+    with pytest.raises(ValueError, match="restricted to pool"):
+        build_phase4_adapt_config(
+            frozen, budget=256, rung="L5", model_family="ecg_jepa", seed=7
+        )
+    with pytest.raises(ValueError, match="Unsupported model_family"):
+        build_phase4_adapt_config(
+            frozen, budget="pool", rung="L5", model_family="resnet_typo", seed=7
+        )
+
+    assert evaluate_h4_non_inferiority(-0.009, 0.010) is True
+    assert evaluate_h4_non_inferiority(-0.010, 0.010) is False
+    assert evaluate_h4_non_inferiority(-0.011, 0.010) is False
+    assert evaluate_h4_non_inferiority(float("nan"), 0.010) is False
+
+    # CLI --check-gate-only must reject DRAFT repo and accept valid frozen temp repo.
+    with pytest.raises(ProtocolFreezeError):
+        phase4_main(["--repo-root", str(repo_root), "--check-gate-only"])
+
+    fake_repo = tmp_path / "frozen_repo"
+    (fake_repo / "configs").mkdir(parents=True)
+    (fake_repo / "PROTOCOL.md").write_text(
+        "# Frozen\n> **Protocol Status:** `FROZEN`\nReady.\n", encoding="utf-8"
+    )
+    (fake_repo / "configs" / "frozen_g12ec.yaml").write_text(
+        json.dumps(frozen), encoding="utf-8"
+    )
+    write_gate2_lockfile(
+        protocol_path=fake_repo / "PROTOCOL.md",
+        config_path=fake_repo / "configs" / "frozen_g12ec.yaml",
+        lockfile_path=fake_repo / "configs" / "frozen_g12ec_lock.json",
+    )
+    phase4_main(["--repo-root", str(fake_repo), "--check-gate-only"])
+
+    # Synthetic 2-record end-to-end G12EC staging -> packing -> shard load check.
+    src_dir = tmp_path / "remote_g12" / "g1"
+    src_dir.mkdir(parents=True)
+    t = np.linspace(0.0, 10.0, 5000, endpoint=False)
+    sig = np.column_stack(
+        [0.5 * np.sin(2.0 * np.pi * (1.2 + 0.05 * i) * t) for i in range(12)]
+    )
+    for stem, dx in [("E00001", "164889003"), ("E00002", "426783006,164909002")]:
+        wfdb.wrsamp(
+            stem,
+            fs=500,
+            units=["mV"] * 12,
+            sig_name=list(CANONICAL_12_LEADS),
+            p_signal=sig,
+            fmt=["16"] * 12,
+            adc_gain=[1000.0] * 12,
+            baseline=[0] * 12,
+            comments=["Age: 62", "Sex: Male", f"Dx: {dx}"],
+            write_dir=str(src_dir),
+        )
+        # Rename .dat -> .mat to mirror PhysioNet G12EC file extension.
+        (src_dir / f"{stem}.dat").rename(src_dir / f"{stem}.mat")
+        hea_p = src_dir / f"{stem}.hea"
+        hea_p.write_text(
+            hea_p.read_text(encoding="utf-8").replace(f"{stem}.dat", f"{stem}.mat"),
+            encoding="utf-8",
+        )
+
+    def _fake_fetch_html(url: str) -> str:
+        if url.endswith("/g1/"):
+            return (
+                '<a href="E00001.hea">E00001.hea</a><a href="E00002.hea">E00002.hea</a>'
+            )
+        return ""
+
+    def _fake_download(url: str, dest: Path, **_kw: object) -> Path:
+        rel = url.split("/georgia/")[-1]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((tmp_path / "remote_g12" / rel).read_bytes())
+        return dest
+
+    monkeypatch.setattr(run_phase1_colab, "_fetch_text_with_retry", _fake_fetch_html)
+    monkeypatch.setattr(run_phase1_colab, "_download_with_retry", _fake_download)
+
+    stage_root = tmp_path / "stage"
+    m_p, idx_p, s_dir, qa_stats = _stage_and_pack_g12ec(
+        stage_root,
+        physionet_project="challenge-2021/1.0.3/training/georgia",
+        expected_records=2,
+        max_workers=2,
+    )
+    assert qa_stats == {"n_total": 2, "n_valid": 2, "n_failed": 0}
+    bundle = load_cohort_shards_in_memory(s_dir, idx_p, m_p, allow_locked_g12ec=True)
+    assert bundle.site == "G12EC" and bundle.split == "locked_test"
+    assert bundle.signals_f16.shape == (2, 8, 2500)
+
+    # Slice evaluation handles NaN age rows cleanly.
+    rng = np.random.default_rng(0)
+    syn_b = CohortTensorBundle(
+        site="G12EC",
+        split="locked_test",
+        record_ids=tuple(f"E{i:05d}" for i in range(20)),
+        patient_ids=tuple(f"E{i:05d}" for i in range(20)),
+        signals_f16=np.zeros((20, 8, 10), dtype=np.float16),
+        labels=(rng.random((20, 6)) > 0.5).astype(np.float32),
+        masks=np.ones((20, 6), dtype=np.float32),
+        age_years=np.array([np.nan, 15.0] + [60.0] * 18, dtype=np.float32),
+        af_or_afl=np.zeros(20, dtype=np.float32),
+    )
+    syn_l = rng.normal(size=(20, 6)).astype(np.float32)
+    ad_mask = np.isfinite(syn_b.age_years) & (syn_b.age_years >= 18.0)
+    out_m = _evaluate_slice(syn_b, syn_l, ad_mask)
+    assert np.isfinite(out_m["macro_auroc"])
