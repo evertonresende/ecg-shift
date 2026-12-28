@@ -467,6 +467,133 @@ def paired_bootstrap_delta(
     )
 
 
+def paired_bootstrap_across_replicates(
+    full_record_ids: Sequence[str],
+    full_y_true: np.ndarray,
+    full_mask: np.ndarray | None,
+    replicate_evals: Sequence[tuple[Sequence[str], np.ndarray, np.ndarray]],
+    *,
+    metric: str = "macro_auroc",
+    class_names: Sequence[str] = PRIMARY_CLASSES,
+    full_groups: Sequence[str] | None = None,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> PairedBootstrapResult:
+    """Cohort-consistent replicate-averaged paired bootstrap across K draws.
+
+    Resamples full-cohort patient/record clusters ONCE per bootstrap replicate
+    ``b``, projects the resulting cluster multiplicities onto every shared
+    replicate ``k``'s evaluation holdout (properly preserving correlation
+    across overlapping 50/50 holdouts rather than double-counting records), and
+    averages ``delta_k^(b)`` across all K replicates.
+    """
+    if not replicate_evals:
+        raise ValueError("replicate_evals must be non-empty")
+    if n_boot < 10:
+        raise ValueError(f"n_boot must be >= 10, got {n_boot}")
+
+    n_full = len(full_record_ids)
+    full_y = np.asarray(full_y_true, dtype=np.float64)
+    if full_y.ndim != 2 or full_y.shape[0] != n_full:
+        raise ValueError("full_y_true must match len(full_record_ids)")
+    if full_mask is None:
+        full_vm = np.isfinite(full_y)
+    else:
+        full_vm = np.asarray(full_mask, dtype=bool) & np.isfinite(full_y)
+
+    rid_to_full = {str(r): i for i, r in enumerate(full_record_ids)}
+    if full_groups is not None:
+        if len(full_groups) != n_full:
+            raise ValueError("full_groups length must match full_record_ids")
+        group_keys = [str(g) for g in full_groups]
+    else:
+        group_keys = [str(r) for r in full_record_ids]
+
+    unique_groups = list(dict.fromkeys(group_keys))
+    grp_to_idx = {g: i for i, g in enumerate(unique_groups)}
+    full_grp_idx = np.asarray([grp_to_idx[g] for g in group_keys], dtype=np.int64)
+    n_groups = len(unique_groups)
+
+    # Pre-validate and index each replicate k against full-cohort group IDs.
+    rep_data: list[
+        tuple[
+            np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[int, ...]
+        ]
+    ] = []
+    obs_a_list: list[float] = []
+    obs_b_list: list[float] = []
+    for eval_rids, la, lb in replicate_evals:
+        full_pos = np.asarray([rid_to_full[str(r)] for r in eval_rids], dtype=np.int64)
+        yk = full_y[full_pos]
+        vmk = full_vm[full_pos]
+        yk, zak, vmk = _validate_eval_arrays(yk, la, class_names, vmk)
+        _, zbk, _ = _validate_eval_arrays(yk, lb, class_names, vmk)
+        act_k = _active_class_indices(yk, vmk)
+        obs_a_list.append(_fast_macro_metric(yk, zak, vmk, metric, act_k))
+        obs_b_list.append(_fast_macro_metric(yk, zbk, vmk, metric, act_k))
+        rep_data.append((yk, zak, zbk, vmk, full_grp_idx[full_pos], act_k))
+
+    val_a = float(np.mean(obs_a_list))
+    val_b = float(np.mean(obs_b_list))
+    obs_delta = val_b - val_a
+
+    rng = np.random.default_rng(seed)
+    boot_deltas: list[float] = []
+    for _ in range(n_boot):
+        draw_g = rng.integers(0, n_groups, size=n_groups)
+        g_counts = np.bincount(draw_g, minlength=n_groups)
+
+        rep_deltas_b: list[float] = []
+        valid_b = True
+        for yk, zak, zbk, vmk, grp_k, act_k in rep_data:
+            mults = g_counts[grp_k]
+            if not np.any(mults):
+                valid_b = False
+                break
+            idx_k = np.repeat(np.arange(yk.shape[0], dtype=np.int64), mults)
+            ma = _fast_macro_metric(yk[idx_k], zak[idx_k], vmk[idx_k], metric, act_k)
+            mb = _fast_macro_metric(yk[idx_k], zbk[idx_k], vmk[idx_k], metric, act_k)
+            if not (np.isfinite(ma) and np.isfinite(mb)):
+                valid_b = False
+                break
+            rep_deltas_b.append(mb - ma)
+
+        if valid_b and rep_deltas_b:
+            boot_deltas.append(float(np.mean(rep_deltas_b)))
+
+    if not boot_deltas:
+        return PairedBootstrapResult(
+            metric=metric,
+            value_a=val_a,
+            value_b=val_b,
+            delta=obs_delta,
+            ci_low=float("nan"),
+            ci_high=float("nan"),
+            p_value=float("nan"),
+            n_boot_valid=0,
+        )
+
+    arr = np.asarray(boot_deltas, dtype=np.float64)
+    ci_low, ci_high = np.percentile(arr, [2.5, 97.5]).tolist()
+    if np.all(arr == 0.0):
+        p_two_sided = 1.0
+    else:
+        n_valid = int(arr.size)
+        p_le = float(1 + np.sum(arr <= 0.0)) / float(n_valid + 1)
+        p_ge = float(1 + np.sum(arr >= 0.0)) / float(n_valid + 1)
+        p_two_sided = min(1.0, 2.0 * min(p_le, p_ge))
+    return PairedBootstrapResult(
+        metric=metric,
+        value_a=val_a,
+        value_b=val_b,
+        delta=obs_delta,
+        ci_low=float(ci_low),
+        ci_high=float(ci_high),
+        p_value=p_two_sided,
+        n_boot_valid=int(arr.size),
+    )
+
+
 def evaluate_site_probe(
     embeddings: np.ndarray,
     site_labels: Sequence[str],
@@ -546,6 +673,7 @@ __all__ = [
     "compute_van_calster_calibration",
     "evaluate_site_probe",
     "logit_stable",
+    "paired_bootstrap_across_replicates",
     "paired_bootstrap_delta",
     "sigmoid_stable",
 ]

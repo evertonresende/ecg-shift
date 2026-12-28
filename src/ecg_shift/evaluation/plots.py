@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import matplotlib
@@ -11,6 +11,9 @@ import pandas as pd
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+from ecg_shift.evaluation.metrics import sigmoid_stable
+from ecg_shift.evaluation.shift_decomposition import compute_reliability_bins
 
 SITE_COLORS: dict[str, str] = {
     "PTB-XL": "#1f77b4",
@@ -385,12 +388,195 @@ def plot_phase2_calibration_and_site_probe(
     return out
 
 
+def plot_reliability_grid(
+    y_true: np.ndarray,
+    logits_by_rung: Mapping[str, np.ndarray],
+    class_names: Sequence[str],
+    output_path: str | Path,
+    *,
+    mask: np.ndarray | None = None,
+    n_bins: int = 10,
+    title: str = "Calibration Reliability Diagrams by Class",
+) -> Path:
+    """Plot a 2x3 reliability diagram grid comparing rungs with 95% Wilson CIs."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    y = np.asarray(y_true, dtype=np.float64)
+    n_classes = len(class_names)
+    ncols = 3
+    nrows = int(np.ceil(n_classes / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(14.0, 4.3 * nrows), dpi=180)
+    axes_flat = np.asarray(axes).reshape(-1)
+    palette = ["#d62728", "#ff7f0e", "#1f77b4", "#2ca02c", "#9467bd"]
+    legend_added = False
+
+    for c_idx, cls in enumerate(class_names):
+        ax = axes_flat[c_idx]
+        ax.plot([0, 1], [0, 1], color="#444444", linestyle="--", linewidth=1.0)
+        vm = (
+            np.isfinite(y[:, c_idx])
+            if mask is None
+            else (np.asarray(mask[:, c_idx], dtype=bool) & np.isfinite(y[:, c_idx]))
+        )
+        if not np.any(vm):
+            ax.text(0.5, 0.5, "Masked", ha="center", va="center", fontsize=11)
+            ax.set_title(cls)
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            continue
+
+        yc = y[vm, c_idx]
+        for r_idx, (rung_name, logits) in enumerate(logits_by_rung.items()):
+            pc = sigmoid_stable(np.asarray(logits, dtype=np.float64)[vm, c_idx])
+            bins_df = compute_reliability_bins(
+                yc, pc, n_bins=n_bins, strategy="quantile"
+            )
+            if bins_df.empty:
+                continue
+            x_val = bins_df["mean_pred"].to_numpy(dtype=np.float64)
+            y_val = bins_df["obs_rate"].to_numpy(dtype=np.float64)
+            yerr_lo = np.maximum(
+                0.0, y_val - bins_df["ci_low"].to_numpy(dtype=np.float64)
+            )
+            yerr_hi = np.maximum(
+                0.0, bins_df["ci_high"].to_numpy(dtype=np.float64) - y_val
+            )
+            ax.errorbar(
+                x_val,
+                y_val,
+                yerr=[yerr_lo, yerr_hi],
+                fmt="-o",
+                markersize=3.5,
+                linewidth=1.4,
+                capsize=2.0,
+                color=palette[r_idx % len(palette)],
+                label=rung_name,
+                alpha=0.88,
+            )
+        ax.set_title(cls)
+        ax.set_xlim(-0.02, 1.02)
+        ax.set_ylim(-0.02, 1.02)
+        ax.set_xlabel("Predicted Probability")
+        ax.set_ylabel("Observed Prevalence")
+        ax.grid(True, linestyle=":", alpha=0.35)
+        if not legend_added:
+            ax.legend(frameon=True, fontsize=8, loc="upper left")
+            legend_added = True
+
+    for extra_ax in axes_flat[n_classes:]:
+        extra_ax.axis("off")
+
+    fig.suptitle(title, fontsize=12.5)
+    fig.tight_layout()
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_adaptation_ladder(
+    ladder_summary_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    title: str = "Label-Budgeted Adaptation Ladder (L0 to L5)",
+) -> Path:
+    """Plot Macro-AUROC and |CITL| calibration error vs. target label budget N."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    budget_order = ["0", "256", "1024", "pool"]
+    budget_pos = {b: i for i, b in enumerate(budget_order)}
+    df = ladder_summary_df.copy()
+    df["budget_key"] = df["budget"].astype(str)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.2), dpi=180)
+    series_list = sorted(df["method"].unique().tolist())
+    colors = [
+        "#1f77b4",
+        "#ff7f0e",
+        "#2ca02c",
+        "#d62728",
+        "#9467bd",
+        "#8c564b",
+        "#e377c2",
+        "#17becf",
+    ]
+    markers = ["o", "s", "^", "D", "v", "P", "X"]
+    linestyles = ["-", "--", "-.", ":"]
+
+    for ax, mean_col, std_col, ylabel, panel_title in [
+        (
+            axes[0],
+            "macro_auroc_mean",
+            "macro_auroc_sd",
+            "Macro-AUROC (mean +/- SD)",
+            "A. Discrimination vs. Target Label Budget",
+        ),
+        (
+            axes[1],
+            "macro_abs_citl_mean",
+            "macro_abs_citl_sd",
+            "Macro |Calibration Intercept (CITL)|",
+            "B. Calibration Shift vs. Target Label Budget",
+        ),
+    ]:
+        n_series = max(1, len(series_list))
+        for s_idx, method in enumerate(series_list):
+            sub = df[df["method"] == method].copy()
+            sub["x"] = sub["budget_key"].map(budget_pos)
+            sub = sub.dropna(subset=["x"]).sort_values("x")
+            if sub.empty:
+                continue
+            jitter = (s_idx - (n_series - 1) / 2.0) * 0.025
+            xs = sub["x"].to_numpy(dtype=np.float64) + jitter
+            ys = sub[mean_col].to_numpy(dtype=np.float64)
+            es = (
+                sub[std_col].fillna(0.0).to_numpy(dtype=np.float64)
+                if std_col in sub.columns
+                else np.zeros_like(ys)
+            )
+            ax.errorbar(
+                xs,
+                ys,
+                yerr=es,
+                marker=markers[s_idx % len(markers)],
+                linestyle=linestyles[(s_idx // len(colors)) % len(linestyles)],
+                linewidth=1.5,
+                markersize=5,
+                capsize=2.5,
+                color=colors[s_idx % len(colors)],
+                label=method,
+            )
+        ax.set_xticks(range(len(budget_order)))
+        ax.set_xticklabels(["N=0\n(L0/L1)", "N=256", "N=1024", "N=pool"])
+        ax.set_ylabel(ylabel)
+        ax.set_title(panel_title)
+        ax.grid(True, linestyle=":", alpha=0.4)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.02),
+        ncol=min(4, max(1, len(labels))),
+        frameon=True,
+        fontsize=8,
+    )
+    fig.suptitle(title, fontsize=12.5)
+    fig.tight_layout(rect=(0.0, 0.12, 1.0, 0.95))
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
 __all__ = [
     "MODEL_COLORS",
     "SITE_COLORS",
+    "plot_adaptation_ladder",
     "plot_flac_benchmark",
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
+    "plot_reliability_grid",
     "plot_welch_psd_by_site",
     "plot_xqrs_hr_audit",
 ]

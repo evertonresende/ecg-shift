@@ -14,6 +14,7 @@ from ecg_shift.evaluation import (
     compute_multilabel_metrics,
     compute_van_calster_calibration,
     evaluate_site_probe,
+    paired_bootstrap_across_replicates,
     paired_bootstrap_delta,
     plot_phase2_calibration_and_site_probe,
     plot_phase2_l0_shift,
@@ -130,6 +131,28 @@ def test_paired_bootstrap_delta_detects_superior_model() -> None:
     assert res_brier.delta < 0.0
     assert res_brier.ci_high < 0.0
     assert 0.0 < res_brier.p_value <= 1.0
+
+    # Cohort-consistent replicate-averaged paired bootstrap across 3 overlapping splits.
+    rids = [f"r{i:04d}" for i in range(n)]
+    rep_evals = [
+        (rids[:200], weak_logits[:200], strong_logits[:200]),
+        (rids[100:300], weak_logits[100:300], strong_logits[100:300]),
+        (rids[200:], weak_logits[200:], strong_logits[200:]),
+    ]
+    res_multi = paired_bootstrap_across_replicates(
+        rids,
+        y_masked,
+        mask,
+        rep_evals,
+        metric="macro_auroc",
+        full_groups=groups,
+        n_boot=100,
+        seed=42,
+    )
+    assert res_multi.delta > 0.05
+    assert res_multi.ci_low > 0.0
+    assert 0.0 < res_multi.p_value < 0.05
+    assert res_multi.n_boot_valid == 100
 
     # Non-binary targets or NaN ECE inputs must fail explicitly.
     bad_y = y.copy()

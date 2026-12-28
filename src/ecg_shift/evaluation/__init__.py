@@ -1,4 +1,4 @@
-"""Evaluation metrics, diagnostics, and plotting utilities."""
+"""Evaluation metrics, diagnostics, shift decomposition, and plotting utilities."""
 
 from ecg_shift.evaluation.diagnostics import (
     DEFAULT_XQRS_LEAD_PRIORITY,
@@ -20,17 +20,26 @@ from ecg_shift.evaluation.metrics import (
     compute_van_calster_calibration,
     evaluate_site_probe,
     logit_stable,
+    paired_bootstrap_across_replicates,
     paired_bootstrap_delta,
     sigmoid_stable,
 )
 from ecg_shift.evaluation.plots import (
     MODEL_COLORS,
     SITE_COLORS,
+    plot_adaptation_ladder,
     plot_flac_benchmark,
     plot_phase2_calibration_and_site_probe,
     plot_phase2_l0_shift,
+    plot_reliability_grid,
     plot_welch_psd_by_site,
     plot_xqrs_hr_audit,
+)
+from ecg_shift.evaluation.shift_decomposition import (
+    compute_reliability_bins,
+    decompose_sb_error_by_hr_zone,
+    holm_bonferroni_adjust,
+    wilson_binomial_ci,
 )
 
 __all__ = [
@@ -44,20 +53,27 @@ __all__ = [
     "XqrsHeartRateResult",
     "compute_ece_and_ace",
     "compute_multilabel_metrics",
+    "compute_reliability_bins",
     "compute_van_calster_calibration",
     "compute_welch_psd_spectrum",
+    "decompose_sb_error_by_hr_zone",
     "estimate_hr_xqrs",
     "evaluate_site_probe",
     "evaluate_xqrs_vs_mimic_rr",
+    "holm_bonferroni_adjust",
     "logit_stable",
+    "paired_bootstrap_across_replicates",
     "paired_bootstrap_delta",
+    "plot_adaptation_ladder",
     "plot_flac_benchmark",
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
+    "plot_reliability_grid",
     "plot_welch_psd_by_site",
     "plot_xqrs_hr_audit",
     "sigmoid_stable",
     "summarize_flac_benchmark",
     "summarize_hr_by_rhythm_label",
     "summarize_psd_by_site",
+    "wilson_binomial_ci",
 ]
