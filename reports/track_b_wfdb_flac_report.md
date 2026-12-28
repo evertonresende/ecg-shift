@@ -1,0 +1,108 @@
+# Track B Technical Validation Report: `wfdb` v7 FLAC Format `516` (`#1090`)
+
+This report provides an empirical, bit-exact validation of lossless FLAC storage
+(WFDB format `516`, implemented in `MIT-LCP/wfdb-python` PR `#1090`, commit `c22b3e0`,
+version `7.0.0`) across **26,799 clinical 12-lead ECG records** from two major
+PhysioNet repositories: all **21,799** high-resolution `500 Hz` records of `PTB-XL
+1.0.3` and a deterministic **5,000-subject** subset (`seed=42`, one earliest study per
+unique `subject_id`) of `MIMIC-IV-ECG 1.0`.
+
+## 1. Test Harness and Exactness Criteria
+
+Every record was read via the modern `wfdb` v7 API (`wfdb.read_record(...,
+layout="uniform")`), written back to format `516` via `wfdb.write_signals` /
+`wfdb.write_record`, and re-read from local NVMe under 8 `spawn` worker processes
+(Google Colab `CPU_HIGHMEM`, 8 vCPU, 52 GB RAM, `OMP_NUM_THREADS=1`). For every
+record we verified:
+
+1. **Automatic 12-lead FLAC channel splitting:** FLAC streams cap at 8 channels per
+   file, so 12-lead ECGs must split into two `.dat` files (`_0.dat` holding 8 leads and
+   `_1.dat` holding 4 leads) referenced from a single `.hea` header.
+2. **Digital sample bit-exactness (`bit_exact`):** exact equality of unmasked integer
+   ADC samples (`d_signal`) between source format `16` and roundtripped format `516`.
+3. **Missing-sample sentinel fidelity (`mask_exact`):** exact equality of `NaN` /
+   `int16` sentinel masks (`-32768`) before and after roundtrip, critical on
+   `MIMIC-IV-ECG` where clinical lead-off segments are stored as missing sentinels.
+
+## 2. Aggregate Bit-Exactness, Bitrate, and Storage Projections
+
+| Dataset | Records | Bit-Exact | Mask-Exact | 2-File Split | Bits/Sample | Storage Savings | Overall Ratio | Median Ratio (IQR) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| PTB-XL (`1000 ADU/mV`) | 21,799 | 21,799 (100%) | 21,799 (100%) | 21,799 (100%) | 4.70 | 70.79% | 3.424x | 3.480x (3.219 to 3.729) |
+| MIMIC-IV-ECG (`200 ADU/mV`) | 5,000 | 5,000 (100%) | 5,000 (100%) | 5,000 (100%) | 3.71 | 76.91% | 4.331x | 4.164x (3.925 to 4.498) |
+
+Full summary and tail tables: [flac516_benchmark_summary.md](tables/flac516_benchmark_summary.md),
+[track_b_flac_tails.md](tables/track_b_flac_tails.md), and
+[track_b_flac_stratified.md](tables/track_b_flac_stratified.md).
+
+- **Zero failures across 26,799 records (1.608 billion 16-bit samples):** every single
+  record achieved exact `bit_exact = True`, `mask_exact = True`, and 100% compliant
+  2-file FLAC splitting (`_0.dat`, `_1.dat`).
+- **Bitrate reduction:** uncompressed WFDB format `16` plus `.hea` headers consumes
+  `16.08 bits/sample` (`2.010 bytes/sample`). Lossless FLAC `516` reduces this to
+  **4.70 bits/sample** on `PTB-XL` (`2,507.33 MiB -> 732.37 MiB`) and
+  **3.71 bits/sample** on `MIMIC-IV-ECG` (`575.19 MiB -> 132.81 MiB`).
+- **Full PhysioNet archive projection:** extrapolating the measured `76.91%` reduction
+  from our 5,000-subject sample to the complete **800,035-record `MIMIC-IV-ECG 1.0`**
+  archive projects shrinking raw uncompressed 12-lead storage from **~96.5 GB** down to
+  **~22.3 GB** lossless (saving roughly **74.2 GB** per mirror while preserving exact
+  digital ADC integers and missing-sample masks).
+
+## 3. Signal-Processing Drivers of Lossless Compression Ratio
+
+![Track B wfdb v7 FLAC 516 Deep Dive](figures/track_b_flac_deep_dive.png)
+
+Three distinct mechanisms explain the empirical compression distribution across the two
+hospitals:
+
+1. **ADC quantization gain (`200` vs. `1000 ADU/mV`).**
+   `MIMIC-IV-ECG` digitizes at `200 ADU/mV` (`5 uV/LSB`), whereas `PTB-XL` digitizes at
+   `1000 ADU/mV` (`1 uV/LSB`). Coarser LSB steps yield ~2.3 bits lower quantization noise
+   per sample, directly explaining why `MIMIC-IV-ECG` achieves `3.71 bits/sample` vs.
+   `4.70 bits/sample` on `PTB-XL`.
+2. **Bimodal hardware-family split inside `MIMIC-IV-ECG` (`bandwidth` metadata).**
+   Stratifying `MIMIC-IV-ECG` by `machine_measurements.csv` `bandwidth` uncovers two
+   sharply separated hardware regimes inside Beth Israel Deaconess Medical Center:
+   - `0.005-150 Hz` (`n = 3,757`) and `0.05-150 Hz` (`n = 413`): median compression
+     **4.080x** (IQR 3.874 to 4.300) and **4.135x** (IQR 3.928 to 4.364).
+   - `0.0005-150 Hz` (`n = 830`, 16.6% of cohort, coinciding with `<not specified>`
+     filtering, `n = 818`): median compression jumps by **+60%** to **6.537x** (IQR
+     5.629 to 7.506, p95 9.169x), reflecting a lower high-frequency ADC residual floor
+     before FLAC linear predictive coding (LPC).
+   - Records containing constant sentinel/flatline runs compress up to `139.7x` while
+     retaining 100% exact `mask_exact` roundtrip parity.
+3. **Heart-rate and QRS-density scaling inside `PTB-XL`.**
+   Within a fixed `1000 ADU/mV` gain, lossless FLAC ratio varies monotonically with the
+   number of high-slew-rate QRS complexes per 10-second window:
+   - `SB` (Sinus Bradycardia, `n = 637`): median **3.854x** (IQR 3.525 to 4.175)
+   - `NSR` (`n = 16,748`): median **3.506x** (IQR 3.264 to 3.741)
+   - `1AVB` / `RBBB` / `LBBB` / `AF`: median **3.335x to 3.390x**
+   - `STach` (Sinus Tachycardia, `n = 826`): median **3.110x** (IQR 2.914 to 3.281)
+   Longer quiescent TP intervals in bradycardia reduce LPC prediction residuals, giving
+   a **24% higher** compression ratio on `SB` than `STach`.
+
+## 4. Encode and Decode Tail Latency for ML Data Pipelines
+
+| Dataset | Write p50 (ms) | Write p95 (ms) | Write p99 (ms) | Read p50 (ms) | Read p95 (ms) | Read p99 (ms) | Read Max (ms) | Wall-Clock (8 workers) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| PTB-XL (`n = 21,799`) | 21.33 | 26.54 | 29.32 | 3.30 | 4.15 | 5.41 | 10.60 | 81.94 s (266.0 rec/s) |
+| MIMIC-IV-ECG (`n = 5,000`) | 21.79 | 29.14 | 33.03 | 3.54 | 5.57 | 7.42 | 12.80 | 22.51 s (222.1 rec/s) |
+
+Decode latency is tightly bounded across all 26,799 records (`p99 = 5.41 to 7.42 ms`,
+`max = 10.60 to 12.80 ms` under 8-worker saturation, delivering **269 to 297 records/s
+per worker** or **> 30 MiB/s source-equivalent per worker**). Format `516` is therefore
+practical both for archival PhysioNet distribution and for streaming ML data loaders
+without sacrificing a single digital bit.
+
+## 5. Practical `wfdb` v7 API Notes Observed During Validation
+
+1. **Channel metadata layout (`wfdb 7.0.0`):** per-channel `adc_gain`, `baseline`, and
+   `units` reside on `record.metadata.channels[i].logical`, while `format` and
+   `file_name` reside on `record.metadata.channels[i].storage`.
+2. **Non-standard header timestamps:** `ecg-arrhythmia 1.0.0` records carry dates like
+   `24-Mar-2021 06:33:19`, which trigger `UserWarning` in `wfdb/io/_header.py` while
+   parsing signals cleanly; callers batch-processing tens of thousands of records should
+   be aware of log volume.
+3. **Explicit lead selection by `sig_name`:** `MIMIC-IV-ECG` stores `aVF` before `aVL`
+   in 100% of audited records, and `PTB-XL` uses uppercase `AVR`/`AVL`/`AVF`. Canonical
+   channel selection by normalized `sig_name` remains mandatory before modeling.
