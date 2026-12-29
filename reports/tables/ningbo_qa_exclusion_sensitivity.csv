@@ -1,0 +1,4 @@
+subset,n_records,pct_of_total,age_median,pct_pediatric_lt18,pct_male,pct_SB,pct_STach,pct_AFL,pct_RBBB
+Ningbo_all_headers,34904,100.0,61.0,5.6,56.5,36.3,16.29,21.82,3.7
+Ningbo_QA_valid,33328,95.48,62.0,3.19,56.57,37.75,14.95,22.57,3.83
+Ningbo_QA_excluded,1576,4.52,12.0,56.54,54.95,5.58,44.67,5.96,0.89

@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+title: "ecg-shift: Cross-Hospital 12-Lead ECG Distribution Shift, Label-Budgeted Adaptation, and wfdb v7 FLAC Storage Validation"
+message: "If you use this benchmark, code, or pretrained CC BY 4.0 checkpoints in research, please cite it using the metadata below."
+type: software
+license: MIT
+authors:
+  - family-names: Resende
+    given-names: Everton
+repository-code: "https://github.com/evertonresende/ecg-shift"
+keywords:
+  - electrocardiogram
+  - 12-lead ECG
+  - distribution shift
+  - domain adaptation
+  - calibration
+  - LoRA
+  - wfdb
+  - FLAC
+  - PhysioNet
+abstract: >-
+  ecg-shift is a reproducible research and engineering benchmark separating
+  hospital label-policy shift from acquisition signal shift across 82,293
+  clinical 12-lead ECGs from five hospital cohorts (PTB-XL, Chapman-Shaoxing,
+  Ningbo, G12EC, and MIMIC-IV-ECG), evaluating strictly label-accounted
+  adaptation (L0 to L5) with a cryptographically locked single-pass external
+  evaluation on G12EC and bit-exact lossless storage validation of wfdb v7
+  FLAC format 516 (#1090).

@@ -1,0 +1,80 @@
+# Data Availability, Licensing Matrix, and End-to-End Reproduction
+
+## 1. Upstream Data Availability and License Provenance
+
+All clinical ECG datasets analyzed in `ecg-shift` are publicly distributed through
+PhysioNet. No raw waveform data is redistributed in this repository; all staging
+scripts download directly from authoritative PhysioNet versioned URLs onto ephemeral
+local NVMe storage.
+
+| Cohort | PhysioNet Project & Version | License | Records (Raw / QA-Valid) | Role in `ecg-shift` | SSL Exposure (`ECG-JEPA`) |
+| :--- | :--- | :--- | ---: | :--- | :--- |
+| `PTB-XL` | `ptb-xl` `1.0.3` | CC BY 4.0 | `21,799 / 21,798` | Source train (folds 1 to 8), val (fold 9), internal test (fold 10); Track B FLAC `516` | Unseen (supervised source only) |
+| `Chapman-Shaoxing` | `ecg-arrhythmia` `1.0.0` (`JS00001..JS10646`) | CC BY 4.0 | `10,246 / 10,231` | Primary development target (`L0` to `L5`), Fair `L5` ablation, multi-seed eval | **SSL-seen** (upstream pretraining) |
+| `Ningbo` | `ecg-arrhythmia` `1.0.0` (`JS10647..JS45551`) | CC BY 4.0 | `34,904 / 33,328` | Label-policy diagnostic (`AF` masked + `af_or_afl` sensitivity) | **SSL-seen** (upstream pretraining) |
+| `G12EC` | `challenge-2021` `1.0.3` (`training/georgia/g1..g11`) | CC BY 4.0 | `10,344 / 10,277` | Locked single-pass external evaluation gated by SHA-256 Gate 2 | **SSL-unseen & label-unseen** |
+| `MIMIC-IV-ECG` | `mimic-iv-ecg` `1.0` (`seed=42`, 5,000 subjects) | **ODbL v1.0** | `5,000 / 5,000` | Strictly non-training: Track B FLAC `516`, Welch PSD, frozen site probe, `xqrs` validation | **SSL-unseen** (never used for training) |
+
+### Licensing Guarantees
+
+- **Code:** MIT License ([LICENSE](../LICENSE)). Clean-room implementations of
+  `XResNet1D101`, `InceptionTime1D`, and `ECGJEPAEncoder` with zero GPL-3.0 code.
+- **Published Model Weights:** 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` + upstream
+  `ECG-JEPA` pretrained strictly on `ecg-arrhythmia 1.0.0` and `CODE-15%`).
+  `MIMIC-IV-ECG` (ODbL v1.0) is strictly excluded from training, tuning, and calibration.
+- **Upstream `ECG-JEPA` Checkpoint Provenance:**
+  - Repository: `sehunfromdaegu/ECG_JEPA` (commit `d937ad2c`, MIT License)
+  - Paper: `arXiv:2410.08559v5` (CC BY 4.0)
+  - Checkpoint: `multiblock_epoch100.pth` (`341,551,405` bytes)
+  - Pinned SHA-256: `61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`
+
+## 2. Exact End-to-End Reproduction Commands
+
+### Local CPU Environment (Audit, Unit Tests, Read-Only Reanalysis, Plotting)
+
+```sh
+uv sync --group dev
+uv run ruff format --check .
+uv run ruff check .
+uv run python scripts/run_phase4_g12ec.py --check-gate-only
+uv run pytest -v
+```
+
+### GPU Execution on Google Colab (T4 / L4 / A100 / H100)
+
+```sh
+# 0. Bootstrap Colab environment and verify Gate 0 GPU parity
+bash scripts/colab_bootstrap.sh
+
+# 1. Phase 1 + Track B: manifests, Table 1, Welch PSD, xqrs audit, 26,799 FLAC 516 roundtrips
+python3 scripts/run_phase1_colab.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase1
+python3 scripts/analyze_track_b_flac.py --input-parquet /content/ecg_shift_phase1/manifests/flac516_per_record.parquet
+
+# 2. Phase 2: PTB-XL source training (XResNet1D101, ECG-JEPA LP/FT), L0/L1, 4-site probe
+python3 scripts/run_phase2_colab.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase2
+
+# 3. Phase 3: Label-budgeted adaptation ladder (L0-L5) on Chapman-Shaoxing and Ningbo
+python3 scripts/run_phase3_colab.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase3
+
+# 4. Phase 4 (Single-Pass Locked External Evaluation on G12EC after Gate 2 freeze)
+python3 scripts/run_phase4_g12ec.py --check-gate-only
+python3 scripts/run_phase4_g12ec.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase4
+
+# 5. Phase 5 (Fair L5+BCTS ablation, 3-seed source + InceptionTime1D, Track B multi-codec)
+#    Strictly excludes locked G12EC.
+python3 scripts/run_phase5_gpu_mit_upgrades.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase5
+```
+
+### Read-Only Post-Hoc Reanalysis and Publication Figures (CPU)
+
+```sh
+uv run python scripts/reanalyze_saved_predictions.py --repo-dir . --scratch-dir <path-to-saved-predictions>
+uv run python scripts/render_publication_figures.py --repo-dir . --scratch-dir <path-to-saved-predictions>
+```
+
+## 3. Cryptographic Audit Trail
+
+- Frozen pre-registration digest: [configs/frozen_g12ec_lock.json](../configs/frozen_g12ec_lock.json)
+- Single-pass execution receipt: [reports/tables/phase4_g12ec_audit_receipt.json](../reports/tables/phase4_g12ec_audit_receipt.json)
+- Enriched code, prediction-parquet, and table SHA-256 addendum:
+  [reports/tables/phase4_g12ec_audit_receipt_v2.json](../reports/tables/phase4_g12ec_audit_receipt_v2.json)

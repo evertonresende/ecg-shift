@@ -8,6 +8,13 @@ label accounting via `LabelBudgetLedger` (verified across all `176` replicate ru
 zero hidden target validation labels) and strictly inductive `L1` adaptation fit on the
 disjoint unlabeled pool. Locked `G12EC` remained untouched throughout.
 
+> **SSL Pretraining Exposure Disclosure:** Both `Chapman-Shaoxing` and `Ningbo` belong
+> to PhysioNet `ecg-arrhythmia 1.0.0`, which was used in upstream self-supervised
+> pretraining of `ECG-JEPA` (`multiblock_epoch100.pth`, along with `CODE-15%`).
+> Accordingly, `Chapman-Shaoxing` and `Ningbo` are **SSL-seen** for `ECG-JEPA` and
+> **unseen** for `XResNet1D101` (and `InceptionTime1D`). Truly **SSL-unseen** external
+> generalization of `ECG-JEPA` is evaluated strictly in locked Phase 4 (`G12EC`).
+
 ## 1. Primary Development Target: `Chapman-Shaoxing` (`n = 10,231`, `K = 5/5/3`)
 
 Full summary table across both cohorts:

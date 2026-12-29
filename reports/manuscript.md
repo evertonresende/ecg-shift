@@ -1,0 +1,350 @@
+# Separating Label-Policy Shift from Acquisition Shift in Cross-Hospital 12-Lead Electrocardiography Under Strict Label-Budgeted Adaptation
+
+**Benchmark & Technical Manuscript (`ecg-shift`)**  
+**Notice:** *Research and engineering benchmark only. Not a medical device and not for
+clinical diagnosis, triage, or patient care.*
+
+---
+
+## Abstract
+
+**Background:** Deep learning models for 12-lead electrocardiography (ECG) routinely
+achieve high internal discrimination yet fail unexpectedly when deployed across
+hospitals. Whether external degradation stems primarily from waveform/hardware signal
+shift or from divergent institutional labeling policies remains poorly quantified, and
+domain adaptation benchmarks frequently leak hidden target validation labels outside
+reported few-shot budgets.
+
+**Methods:** We audited **82,293 clinical 12-lead ECGs** across five hospital cohorts
+spanning three continents: `PTB-XL` (Germany, `n = 21,799`, source), `Chapman-Shaoxing`
+(`n = 10,246`, primary development target) and `Ningbo` (`n = 34,904`, label-policy
+diagnostic cohort) in China, `G12EC` (United States, `n = 10,344`, cryptographically
+locked single-pass external test), and a deterministic `5,000`-subject `MIMIC-IV-ECG`
+subset (United States, ODbL v1.0, strictly non-training). All models ingest the same 8
+independent leads (`I, II, V1-V6`) selected strictly by normalized `sig_name` in
+physical millivolts (`mV`, `250 Hz`, zero per-record z-scoring). We evaluate a strictly
+label-accounted adaptation ladder (`L0` source-only, `L1` inductive label-free Saerens
+EM / AdaBN, `L2` 7-parameter BCTS, `L3` frozen-feature linear probe, `L4` two-arm LoRA
+`Arm S` vs. `Arm B` merged in `fp32`, and `L5` full fine-tuning at `pool`) across
+budgets `N in {0, 256, 1024, pool}` enforced by `LabelBudgetLedger` with zero hidden
+target validation splits. Complementarily (Track B), we validate lossless `wfdb` v7
+FLAC format `516` (`MIT-LCP/wfdb-python#1090`) across `26,799` records.
+
+**Results:** Cross-hospital ECG shift is dominated by calibration collapse from
+label-policy divergence rather than waveform feature failure. Objective heart-rate
+auditing (`wfdb.processing.xqrs`, validated on `4,995` `MIMIC-IV-ECG` subjects:
+Spearman `rho = 0.9806`, median AE `0.52 bpm`) proves a ~7 bpm annotation-boundary
+shift on Sinus Bradycardia (`SB`: `PTB-XL` median `48.5 bpm` vs. `55.8-55.9 bpm` in
+China), explaining **`93.6%` (`G12EC`) to `96.0%` (`Chapman-Shaoxing`)** of zero-shot
+`SB` false negatives inside `50-60 bpm` despite `0.979-0.992` zero-shot `SB` AUROC.
+On the cryptographically locked, strictly **SSL-unseen** `G12EC` cohort (`n = 10,277`
+QA-valid), all four pre-registered hypotheses were confirmed (6-test primary
+Holm-Bonferroni family, `B = 1,000 / 2,500`): `H1` inductive `L1` modestly reduced
+`|CITL|` (`-0.102` EM, `-0.451` AdaBN+EM; `p_holm = 0.0040`), `H2` 7-parameter `L2
+BCTS` at `N = 256` cut `|CITL|` 4.2x (`1.866 -> 0.439`; `p_holm = 0.0040`), `H3`
+source-initialized `L4 Arm S` beat backbone-direct `Arm B` (`+0.0719` AUROC at `N =
+256`, `+0.0052` at `N = 1,024`; `p_holm = 0.0040`), and `H4` `L4 Arm S` (`446,982`
+params, `0.52%` of encoder, `fp32` merge diff `<= 3.81e-06`) was confirmed non-inferior
+to `85.4M`-param `L5` full fine-tuning against margin `-0.010` (`delta = +0.0048`, 95%
+two-sided CI `[+0.0026, +0.0070]`, `p_holm = 0.0024`). Exploratory analyses reveal an
+actionable Pareto frontier: frozen-feature `L3` (`4,614` params) matches `L4` up to
+`N = 1,024` and already outperforms fixed-schedule `L5` (`+0.0042` AUROC, `p_holm =
+0.0096`), while Decision Curve Analysis proves zero-shot `L0` yields net clinical harm
+on `SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`), immediately reversed
+by `L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`). In Track B,
+`26,799 / 26,799` (`100%`) FLAC `516` roundtrips were bit-exact and mask-exact
+(`3.424x` on `PTB-XL`; `4.331x` on `MIMIC-IV-ECG`, projecting `96.51 GB -> 22.28 GB`,
+95% CI `[22.17, 22.39] GB`, across the 800,035-record archive).
+
+**Conclusions:** Safe cross-hospital ECG deployment requires separating label-policy
+shift from acquisition shift, auditing subgroup calibration and clinical net benefit
+rather than AUROC alone, and prioritizing lightweight recalibration (`L2 BCTS`) and
+parameter-efficient source-initialized adaptation (`L3`/`L4 Arm S`) over unregularized
+full fine-tuning.
+
+---
+
+## 1. Introduction
+
+Machine learning models for 12-lead ECG interpretation routinely exceed `0.95` AUROC
+on held-out splits from their source institution, yet external hospital validation
+frequently exposes severe probability miscalibration, silent lead-order bugs, and
+unexpected per-class failure modes. Prior ECG transfer benchmarks typically conflate
+three distinct mechanisms:
+
+1. **Acquisition and hardware shift:** regional mains interference (`50 Hz` vs. `60 Hz`),
+   analog-to-digital converter (ADC) quantization gain (`200` vs. `1000 ADU/mV`),
+   bandwidth filtering, and non-canonical channel ordering.
+2. **Hospital label-policy and taxonomy shift:** institutional differences in clinical
+   cutoffs (for example, Sinus Bradycardia annotated near `< 50 bpm` vs. strictly
+   `< 60 bpm`), rhythm-label completeness, and upstream SNOMED-CT mapping collapses.
+3. **Unaccounted adaptation leakage:** few-shot domain adaptation comparisons that tune
+   hyperparameters, early stopping, or calibration on uncounted target validation splits.
+
+`ecg-shift` addresses these three gaps simultaneously through a clean-room MIT / CC BY
+4.0 benchmark featuring: (i) forensic multi-hospital data and spectral auditing across
+`82,293` ECGs, (ii) strictly budget-accounted adaptation (`L0` to `L5`) validated via a
+cryptographically locked single-pass external test on **SSL-unseen** `G12EC`, (iii)
+TRIPOD+AI clinical utility (Decision Curve Analysis, operating points, alert burden)
+and demographic fairness audits, and (iv) large-scale bit-exact validation of `wfdb` v7
+FLAC format `516` (`MIT-LCP/wfdb-python#1090`).
+
+---
+
+## 2. Methods
+
+### 2.1 Multi-Hospital Cohorts, QA Policy, and Licensing Isolation
+
+Five public PhysioNet cohorts (`82,293` records) were audited (raw demographics in
+[table1_cohorts.md](tables/table1_cohorts.md); QA-valid demographics in
+[table1_cohorts_qa_valid.md](tables/table1_cohorts_qa_valid.md)):
+
+- **Source (`PTB-XL 1.0.3`, Germany, CC BY 4.0):** `21,799` records (`21,798` QA-valid;
+  folds 1 to 8 train `n = 17,417`, fold 9 val `n = 2,183`, fold 10 internal test
+  `n = 2,198`). Rhythm SCP codes are parsed strictly by key presence (never filtering
+  `likelihood > 0`, as PTB-XL encodes rhythm labels with `likelihood = 0.0`).
+- **Primary development target (`Chapman-Shaoxing`, China, `ecg-arrhythmia 1.0.0`,
+  `JS00001..JS10646`, CC BY 4.0):** `10,246` valid headers (`10,231` QA-valid), all 6
+  primary classes valid. **SSL-seen** during upstream `ECG-JEPA` pretraining.
+- **Label-policy diagnostic cohort (`Ningbo`, China, `ecg-arrhythmia 1.0.0`,
+  `JS10647..JS45551`, CC BY 4.0):** `34,904` valid headers (`33,328` QA-valid; `1,576`
+  excluded due to flat/zero precordial leads, enriched for pediatric limb-only captures:
+  median age `12.0` years, `56.5%` `< 18`, `44.7%` `STach`;
+  [ningbo_qa_exclusion_sensitivity.md](tables/ningbo_qa_exclusion_sensitivity.md)).
+  Because `Ningbo` records `0` raw `AF` (`164889003`) and `7,615` `AFL` (`164890007`),
+  `AF` is strictly masked (`mask_AF = 0`) and evaluated via composite `af_or_afl`.
+  **SSL-seen** for `ECG-JEPA`.
+- **Locked external test (`G12EC`, United States, `challenge-2021 1.0.3`, CC BY 4.0):**
+  `10,344` headers recovered via authoritative `g1/`..`g11/` directory indexes
+  (`10,277` QA-valid, `67` excluded). **Strictly SSL-unseen and label-unseen** for all
+  models; never touched for tuning, early stopping, or calibration choices.
+- **Non-training diagnostic cohort (`MIMIC-IV-ECG 1.0`, United States, ODbL v1.0):**
+  Deterministic `5,000`-subject subset (`seed = 42`, earliest study per unique
+  `subject_id`). Strictly excluded from model training and published weights to keep
+  all released checkpoints 100% CC BY 4.0.
+
+### 2.2 Canonical Waveform Standardization and Signal Forensics
+
+Every record is loaded via `wfdb` v7 (`wfdb.read_record(..., layout="uniform")`),
+reordered strictly by normalized channel name (`sig_name`, never numeric index),
+asserted to carry physical units `mV` without per-record z-scoring, resampled to
+`250 Hz` (`2,500` samples) via `scipy.signal.resample_poly(..., padtype="line")`, and
+screened for finite non-flat signals (`std > 1e-6 mV`) across all 8 independent leads
+(`I, II, V1, V2, V3, V4, V5, V6`). Five upstream data defects were detected and handled
+programmatically: (1) `aVF`/`aVL` inversion in **5,000 / 5,000 (100.0%)** audited
+`MIMIC-IV-ECG` records, (2) uppercase `AVR`/`AVL`/`AVF` aliases in `PTB-XL`, (3) two
+corrupted `.hea` files in `ecg-arrhythmia 1.0.0`, (4) off-by-one `RECORDS` boundary
+stems in `G12EC`, and (5) upstream collapse of `LAFB`/`LPFB` into SNOMED `164909002`
+(`LBBB`) in `ecg-arrhythmia 1.0.0/ConditionNames_SNOMED-CT.csv`.
+
+### 2.3 Clean-Room Architectures and Strictly Label-Accounted Adaptation Ladder
+
+All model code is clean-room MIT without GPL-3.0 dependencies: `XResNet1D101` (`33.0M`
+params, SSL-unseen), `InceptionTime1D` (clean-room multi-scale 1D CNN, SSL-unseen,
+evaluated in Phase 5 multi-seed suite), and `ECG-JEPA` (`85.4M`-param ViT encoder from
+`sehunfromdaegu/ECG_JEPA` commit `d937ad2c`, MIT, pinned SHA-256
+`61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`, `0.00e+00` numerical
+parity against upstream).
+
+For every target cohort, deterministic 50/50 adaptation-pool / evaluation-holdout
+splits (`generate_paired_target_draws`, `seed = 42`, `K = 5` at `N = 256` and
+`N = 1,024`, `K = 3` at `N = pool`) enforce exact label accounting via
+`LabelBudgetLedger`:
+
+- **`L0` (`N = 0`):** untouched source model evaluated zero-shot.
+- **`L1` (`N = 0`):** inductive `Saerens EM` prior shift and (for CNNs) `AdaBN`, fit
+  strictly on the disjoint unlabeled adaptation pool.
+- **`L2` (`N in {256, 1024, pool}`):** Bias-Corrected Temperature Scaling (`BCTS`,
+  `C + 1 = 7` parameters: 1 shared temperature + 6 class biases, `l2_reg = 1e-4`).
+- **`L3`:** linear classification head re-trained on cached frozen source features.
+- **`L4`:** two-arm LoRA (`r = 8, alpha = 16, dropout = 0.05`, `target_modules =
+  ["qkv", "proj"]`, `446,982` trainable params = `0.52%` of encoder) comparing
+  source-initialized **`Arm S`** vs. backbone-direct **`Arm B`**, merged in `fp32`
+  via `merge_and_unload(safe_merge=True)` with mandatory numerical parity check
+  (`<= 1e-4`).
+- **`L5` (`pool` only):** full end-to-end fine-tuning of all weights.
+
+### 2.4 Gate 2 Freeze, Statistical Inference, and Clinical Utility
+
+Before touching `G12EC`, [PROTOCOL.md](../PROTOCOL.md) and
+[configs/frozen_g12ec.yaml](../configs/frozen_g12ec.yaml) were cryptographically locked
+in [configs/frozen_g12ec_lock.json](../configs/frozen_g12ec_lock.json) and verified by
+`verify_g12ec_unlock_gate()`. Primary endpoints are Macro-AUROC and Van Calster
+calibration (`|CITL|` and calibration slope). Statistical inference uses
+cohort-consistent replicate-averaged paired bootstrap (`B = 1,000` pre-registered plus
+`B = 2,500` resolution check, `seed = 42`), with step-down Holm-Bonferroni FWER across
+the strictly separated 6-test primary family (`H1_em`, `H1_adabn`, `H2_bcts`, `H3_256`,
+`H3_1024`, and exact margin-shifted `-0.010` non-inferiority `H4_pool_ni`). Post-hoc
+exploratory evaluations (separate Holm family, Decision Curve Analysis Net Benefit,
+operating points, multi-label alert burden, and sex/age subgroup fairness) were
+computed strictly read-only on the immutable saved prediction parquets.
+
+---
+
+## 3. Results
+
+### 3.1 Spectral, Physiological, and Forensic Shift Diagnostics
+
+1. **Acquisition fingerprints persist in both spectra and embeddings:** Welch PSD
+   (`n = 2,293` records) cleanly separates regional mains (`50 Hz` in China vs. `60 Hz`
+   in US `G12EC` and `60 Hz` notch in `81.2%` of `MIMIC-IV-ECG`), and a 5-fold frozen
+   4-hospital linear site probe (`n = 4,000`, chance `25%`) identifies hospital origin
+   at **`68.3%` accuracy (`0.8917` OvR AUROC)** for `ECG-JEPA (SSL)`, **`66.5%`
+   (`0.8824`)** for `ECG-JEPA (FT)`, and **`62.9%` (`0.8471`)** for `XResNet1D101`.
+2. **Objective heart-rate proof of `SB` label-policy shift:** Validated `xqrs` heart
+   rate (`4,995` `MIMIC-IV-ECG` subjects: Spearman `rho = 0.9806`, median AE `0.52 bpm`)
+   shows `PTB-XL` labels `SB` at median `48.5 bpm` (leaving `16.30%` of `NSR` below
+   `60 bpm`), whereas `Chapman-Shaoxing` (`55.8 bpm`) and `Ningbo` (`55.9 bpm`) enforce
+   `< 60 bpm` strictly (`< 1.3%` of `NSR` below `60 bpm`).
+3. **Forensic explanation of `Chapman-Shaoxing` `LBBB` anomaly:** Upstream mapping of
+   `LFBBB` (LAFB) and `LBBBB` (LPFB) onto SNOMED `164909002` caused `34 / 205` (`16.6%`)
+   physiologically impossible `LBBB + RBBB` co-labels exclusively in `Chapman-Shaoxing`
+   (vs. `0.0%` in `PTB-XL`, `Ningbo`, and `G12EC`), explaining 100% of the zero-shot
+   `Chapman` `LBBB` AUROC drop (`0.810` vs. `0.994` on `Ningbo` and `0.972` on `G12EC`).
+
+### 3.2 Source Baselines and Development Adaptation (`PTB-XL`, `Chapman-Shaoxing`, `Ningbo`)
+
+On `PTB-XL` internal fold 10 (`n = 2,198`), `ECG-JEPA (FT)` (`0.9861` AUROC) and frozen
+`ECG-JEPA (SSL+LP)` (`0.9860`, `ECE = 0.0074`, `|CITL| = 0.2004`) exceed clean-room
+`XResNet1D101` (`0.9829`, `+0.0033`, `p = 0.0040`). Zero-shot transfer preserves high
+ranking (`0.955 to 0.987` macro-AUROC) while suffering catastrophic `SB` calibration
+collapse (`CITL = +5.26` to `+7.83`, `ECE = 0.32 to 0.36`). Across `176` budget-accounted
+runs on `Chapman-Shaoxing` and `Ningbo` ([phase3_report.md](phase3_report.md)):
+
+- `L1 Saerens EM` solves pure prevalence shift (`STach` `CITL +1.71 -> +0.22`) but
+  degrades global `|CITL|` under severe concept/taxonomy shift (`+0.231` on `Chapman`).
+- `L2 BCTS` (`7` params, `N = 256`) slashes `|CITL|` 4.8x on `Chapman` (`2.501 ->
+  0.523`) and 4.4x to 7.6x on `Ningbo`, lifting `50 to 60 bpm` `SB` sensitivity 49x
+  (`1.90% -> 92.63%`).
+- `L4 Arm S` outperforms `Arm B` by `+0.058` to `+0.091` AUROC at `N = 256`, preserves
+  and improves masked `Ningbo af_or_afl` (`0.9747 -> 0.9892`) with zero target `AF`
+  labels, and matches or exceeds `L5 Full FT` at `pool` (`0.9920` vs. `0.9908` on
+  `Chapman`; `0.9929` vs. `0.9916` on `Ningbo`) with 2.6x to 3.2x lower `|CITL|`.
+
+### 3.3 Single-Pass Locked External Evaluation on Strictly SSL-Unseen `G12EC`
+
+On `G12EC` (`n = 10,277` QA-valid, `114` runs, zero budget violations, max LoRA `fp32`
+merge diff `3.81e-06`), **every pre-registered primary hypothesis (`H1` to `H4`) was
+confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_preregistered_hypotheses.md)):
+
+- `H1`: `L1` reduced `|CITL|` modestly under moderate US prior shift (`-0.1023` EM,
+  `-0.4511` AdaBN+EM; `p_holm = 0.0040`).
+- `H2`: `L2 BCTS` (`N = 256`, `7` params) reduced `|CITL|` by **`-1.4269`**
+  (`1.8660 -> 0.4391`, `p_holm = 0.0040`).
+- `H3`: `L4 Arm S` beat `Arm B` by **`+0.0719` AUROC** at `N = 256` and **`+0.0052`**
+  at `N = 1,024` (`p_holm = 0.0040`).
+- `H4`: `L4 Arm S` (`0.9773` AUROC, `|CITL| = 0.1087`) was **confirmed non-inferior**
+  to `85.4M`-param `L5 Full FT` (`0.9725`, `|CITL| = 0.4008`) against margin `-0.010`
+  (`delta = +0.0048`, 95% two-sided CI `[+0.0026, +0.0070]`, 1-sided lower bound
+  `+0.0031`, `p_holm = 0.0024`).
+- **Mechanism replication:** `93.57%` (`626 / 645`) of `JEPA L0` `SB` false negatives
+  occurred inside `50 to 60 bpm` (`2.95%` sensitivity vs. `88.55%` below `50 bpm`);
+  `L4 Arm S (1024)` restored `100.0%` (`< 50 bpm`) and `88.84%` (`50 to 60 bpm`) with
+  `99.76%` specificity above `60 bpm`.
+
+### 3.4 Clinical Utility, Pareto Frontier, and Demographic Fairness (Exploratory)
+
+- **Pareto frontier across budgets:** On `G12EC`, frozen-feature `L3 Linear` (`4,614`
+  params) matches `L4 Arm S` on AUROC at `N = 256` (`0.9704` vs. `0.9686`, `p_holm =
+  0.098`) and `N = 1,024` (`0.9715` vs. `0.9718`, `p_holm = 0.867`), achieves the lowest
+  `pool` `|CITL|` (`0.0741`), and beats fixed-schedule `L5` (`+0.0042`, `p_holm =
+  0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC (`0.8745`), Brier (`0.0166`),
+  F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
+- **Decision Curve Analysis (Net Benefit):** Zero-shot `JEPA L0` yields **net clinical
+  harm** on `SB` at `p_t = 0.05` (`NB = 0.077 < Treat All 0.119`); `L2 BCTS (N = 256)`
+  immediately restores positive utility (`NB = 0.142`), and `L4 Arm S (pool)` reaches
+  `NB = 0.159` across `p_t = 0.05 to 0.50` ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
+- **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves both discrimination
+  and calibration in every sex and age stratum, shrinking the `<50` vs. `>=70` AUROC gap
+  3.3x (`0.0204 -> 0.0061`) while achieving balanced sex calibration (`Female |CITL| =
+  0.173`, `Male |CITL| = 0.168`), though `<50` retains higher residual `|CITL|`
+  (`0.357` vs. `0.183` in `50 to 69`) due to lower younger-adult prevalence
+  ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
+
+### 3.5 Track B: `wfdb` v7 FLAC Format `516` Storage Validation (`#1090`)
+
+Across `26,799` records (`21,799` `PTB-XL` + `5,000` `MIMIC-IV-ECG`, `1.608` billion
+16-bit samples), **100.0%** passed bit-exact and mask-exact roundtrips with compliant
+2-file 12-lead splitting: `PTB-XL` achieved `3.424x` (`4.70 bits/sample`, `70.79%`
+savings, `p99 read = 5.41 ms`) and `MIMIC-IV-ECG` achieved `4.331x` (`3.71
+bits/sample`, `76.91%` savings, `p99 read = 7.42 ms`), driven by ADC gain (`200` vs.
+`1000 ADU/mV`), a `+60%` bimodal hardware bandwidth split (`6.537x` vs. `4.080x`), and
+QRS density (`SB 3.854x` vs. `STach 3.110x`). Extrapolating to the `800,035`-record
+`MIMIC-IV-ECG` archive projects shrinking storage from `96.51 GB` to **`22.28 GB`
+(95% bootstrap CI `[22.17, 22.39] GB`, `76.91%` savings `[76.80%, 77.02%]`)**.
+
+### 3.6 Phase 5 Supplementary GPU & Multi-Codec Extensions *(Scheduled Post-Lock)*
+
+To address fair-`L5` regularization, source-seed variance, 3rd architecture control, and
+multi-codec storage baselines without ever touching locked `G12EC`,
+`scripts/run_phase5_gpu_mit_upgrades.py` extends development-cohort validation with:
+(5A) budget-matched fair `L5` (`85/15` internal early stopping + LR/WD grid + post-hoc
+BCTS inside `N = pool`) vs. `L4 Arm S (+ BCTS)` and `L3` on `Chapman-Shaoxing` and
+`Ningbo`; (5B) 3-seed `PTB-XL` source training (`42, 137, 2026`) across `XResNet1D101`,
+`ECG-JEPA`, and clean-room `InceptionTime1D` (100% SSL-unseen); and (5C) multi-codec
+Track B comparison (`16`, `212`, `gzip`, `zstd`, `516`, FLAC levels `0.0/0.5/1.0`) with
+warm vs. `POSIX_FADV_DONTNEED` cold-cache decode latency across `2,000` clinical ECGs.
+*(Results will populate directly into this section upon Phase 5 GPU completion.)*
+
+---
+
+## 4. Discussion
+
+Our empirical findings challenge two common assumptions in clinical ECG machine
+learning: (1) that AUROC stability implies safe cross-hospital transfer, and (2) that
+full fine-tuning is the default ceiling for target adaptation. Even on a completely
+unseen US hospital (`G12EC`), zero-shot discrimination remains high (`0.967 to 0.968`)
+while probability calibration breaks catastrophically, causing measurable net clinical
+harm in Decision Curve Analysis, because institutional cutoffs shift (`SB` `50 to 60 bpm`).
+Conversely, fixed-budget full fine-tuning (`85.4M` params) systematically overfits
+calibration slope (`0.47 to 0.62`), whereas a tiered clinical deployment workflow (**`L2
+BCTS` at `N = 256` -> frozen `L3 Linear` at `N = 256 to 1,024` -> source-initialized
+`L4 Arm S` at `N = pool`**) dominates both discrimination and calibration while
+updating `<= 0.52%` of encoder weights.
+
+---
+
+## 5. Limitations
+
+We explicitly document six methodological limitations to support transparent appraisal:
+
+1. **SSL Pretraining Exposure Asymmetry (`Chapman-Shaoxing` / `Ningbo` vs. `G12EC`):**
+   Upstream `ECG-JEPA` (`multiblock_epoch100.pth`) was pretrained self-supervised on
+   `ecg-arrhythmia 1.0.0` (`Chapman-Shaoxing` + `Ningbo`) and `CODE-15%`. Therefore,
+   only `G12EC` (and `MIMIC-IV-ECG`) represent strictly SSL-unseen external cohorts for
+   `ECG-JEPA`, whereas `XResNet1D101` and `InceptionTime1D` are 100% SSL-unseen across
+   all target hospitals.
+2. **Absence of Upstream Patient Identifiers in `Chapman`, `Ningbo`, and `G12EC`:**
+   Unlike `PTB-XL` (`patient_id`) and `MIMIC-IV-ECG` (`subject_id`), PhysioNet headers
+   for `ecg-arrhythmia 1.0.0` and `G12EC` do not publish de-identified patient IDs;
+   consequently, `patient_id` defaults to `record_id`, making splits and cluster
+   bootstraps record-level on those three sites. Unrecorded repeat ECGs from the same
+   patient could slightly narrow bootstrap confidence intervals.
+3. **Conditional Bootstrap Variance:** Cohort-consistent paired bootstrap resamples
+   evaluation clusters while holding source weights and adaptation draws fixed; it
+   captures test-sampling uncertainty cleanly but does not propagate source-initialization
+   variance (directly quantified via Phase 5B multi-seed training on `PTB-XL`).
+4. **Fixed-Schedule `L5` Without Internal Validation in Phases 3 to 4:** Strict zero-leakage
+   budget accounting ran fixed schedules for `L3`, `L4`, and `L5` without internal early
+   stopping or post-hoc BCTS on `L5`, which contributed to `L5` overconfidence (`slope
+   0.47 to 0.62`). Phase 5A directly tests budget-matched `85/15` internal ES + LR/WD grid
+   + BCTS on development cohorts without breaking the `G12EC` single-pass lock.
+5. **Repo-Local Cryptographic Pre-Registration:** `configs/frozen_g12ec_lock.json` and
+   `phase4_g12ec_audit_receipt_v2.json` establish tamper-evident SHA-256 verification
+   within git history, but do not replace an externally timestamped registry (such as
+   OSF or Zenodo DOI) until public archival release.
+6. **Single Source Institution and Adult Predominance:** All supervised source models
+   were trained on `PTB-XL` (>99.3% adult), and excluding `1,576` flat-precordial
+   pediatric `Ningbo` records improves 8-lead signal integrity while restricting
+   applicability to adult 12-lead acquisitions.
+
+---
+
+## 6. Reproducibility, Licensing, and Reporting Compliance
+
+Full TRIPOD+AI mapping: [docs/tripod_ai_checklist.md](../docs/tripod_ai_checklist.md).
+Data availability, exact PhysioNet versions, and CLI reproduction commands:
+[docs/data_availability_and_reproducibility.md](../docs/data_availability_and_reproducibility.md).
+Checkpoint Model Cards:
+[docs/model_cards/source_checkpoints_model_card.md](../docs/model_cards/source_checkpoints_model_card.md).
+Citation metadata: [CITATION.cff](../CITATION.cff).

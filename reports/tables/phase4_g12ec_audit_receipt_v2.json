@@ -1,0 +1,58 @@
+{
+  "completed_utc": "2026-12-29T05:32:57.598832+00:00",
+  "gpu_name": "NVIDIA L4",
+  "wall_seconds": 11761.45,
+  "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
+  "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
+  "verified_checkpoints_sha256": {
+    "xresnet1d101": "c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0",
+    "ecg_jepa_ft": "c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026",
+    "ecg_jepa_ssl": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+  },
+  "g12ec_qa_stats": {
+    "n_total": 10344,
+    "n_valid": 10277,
+    "n_failed": 67
+  },
+  "n_replicates_evaluated": 114,
+  "addendum_generated_utc": "2026-12-29T11:25:56.531899+00:00",
+  "single_pass_status": "UNMODIFIED_NO_NEW_FORWARD_PASS",
+  "gate2_reverified": {
+    "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
+    "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
+    "lockfile_sha256": "9454e70164d2ad028c36d035aab8e0b619e6e748b700a626384c913a6fe9898f"
+  },
+  "git_head_at_addendum": "6f28d7b67117714c9670bba9a4d3b4132ca144c7",
+  "script_hashes_sha256": {
+    "scripts/run_phase4_g12ec.py": "4ce094ea0cda076e2cfcb4a602965d447a853fdaa18e64c90762e90d7f96402d",
+    "scripts/reanalyze_saved_predictions.py": "6cf36b39bfab846d75e6be03da34e2775dce00f0b4debb2029058c06469fbd83"
+  },
+  "saved_g12ec_prediction_parquets_sha256": {
+    "g12ec_rep0_eval_logits.parquet": "c342a81116ee9c4d943a87de044bd782fa05d02aaf730c2e67ffbb673fa3023d",
+    "g12ec_rep0_xqrs_hr.parquet": "97cc34ffe0fba654926e106a1feb11535b1ad3b42aa4e18ad5c68126fb390894",
+    "g12ec_rep1_eval_logits.parquet": "addb631dd5647b96bb01ccc3584d6c227a76ba685ccf9284fbddf9a5246efbff",
+    "g12ec_rep2_eval_logits.parquet": "f3369159a0fa1719473993912e0475b2f9e2242ad3abfe5d67a9813b23baa89a",
+    "g12ec_rep3_eval_logits.parquet": "933becc21da7510c9e841dcf8987a962cd486d4d1d13d1375c90387677b003f5",
+    "g12ec_rep4_eval_logits.parquet": "f3f159ddf329318dded044a4f47c348749aeb14c52ad42c6ddd770dccd686039",
+    "g12ec_shard_index.parquet": "08ee917e985f084fffd6384915caf8f6c721b5b406d043beee3ae9d86b4cbac7"
+  },
+  "g12ec_eval_split_id_digests": {
+    "rep0_eval_ids_sha256": "4903d5d9e6d9567324c4002ab5b8487947370083c845ffbde74dfc0107ebb12a",
+    "rep1_eval_ids_sha256": "d0d054eae0dc2a8e293c5b0ebe5219fcde00580911c89a49306abe842b166555",
+    "rep2_eval_ids_sha256": "f06ccfdc59888b3e5fc3c5ce3fbcb5a989509d325660c2f2fa5f9bedeb95bbc0",
+    "rep3_eval_ids_sha256": "d6b113447fee58a0aeb3571573085e01b224f5cde52baad024016da927ee4c9e",
+    "rep4_eval_ids_sha256": "ee0cb85f79d00c4ebf4be73ce73b25b367969eae168aae3624eec4de81c32613"
+  },
+  "g12ec_output_tables_sha256": {
+    "g12ec_exploratory_comparisons.csv": "b4b674377ad1437924038febcb0b2de6bee61fbf91114c1c9bb85dd90a108633",
+    "g12ec_primary_preregistered_hypotheses.csv": "294bfec0834cce110a76848e6233a1abb82b7dacad2836d30373586330daaa72",
+    "phase4_g12ec_age18_sensitivity.csv": "4f086892d36bd115c22e59727df11f1f1f15ddb7554f83dbf588524cd23357fd",
+    "phase4_g12ec_hypotheses_holm.csv": "f3306b59eb4b94484d04520eb7e36937b4d3c750ccf8c67f25ce401b7867288d",
+    "phase4_g12ec_ladder_summary.csv": "d660156bc1a4fb37f7d5721da432770e54e76817114fedf1df10a436bf25c231",
+    "phase4_g12ec_per_class.csv": "bde8fef97e1689f1b5eeceba47c66df0a8d4ee1ecb6bc9ecd5a49649396970cd",
+    "phase4_g12ec_replicates.csv": "ae405108c8625418605ed5cf53f8841874d7d1a7f9a034abb09503bd760bea33",
+    "phase4_g12ec_rhythm_slice_sensitivity.csv": "c9734f686dba69dd0948aed880b6c389aff485e06f2bf8d6ba02a626000fd840",
+    "phase4_g12ec_sb_hr_zone.csv": "182a728baf8cd134f9fdd9d93d8af0e62c0260da44b1428370ff45878e1aeace"
+  },
+  "reanalysis_notes": "All tables in g12ec_primary_preregistered_hypotheses and g12ec_exploratory_comparisons were computed strictly read-only from the immutable single-pass prediction parquets saved on 2026-12-29T05:32:57Z."
+}

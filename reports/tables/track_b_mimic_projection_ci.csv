@@ -1,0 +1,2 @@
+n_mimic_audited,avf_before_avl_count,avf_before_avl_pct,archive_records_projected,raw_archive_gb_point,raw_archive_gb_ci95_low,raw_archive_gb_ci95_high,flac_archive_gb_point,flac_archive_gb_ci95_low,flac_archive_gb_ci95_high,overall_ratio_point,overall_ratio_ci95_low,overall_ratio_ci95_high,savings_pct_point,savings_pct_ci95_low,savings_pct_ci95_high
+5000,5000,100.0,800035,96.506,96.506,96.506,22.282,22.173,22.389,4.3311,4.3104,4.3523,76.91,76.8,77.02

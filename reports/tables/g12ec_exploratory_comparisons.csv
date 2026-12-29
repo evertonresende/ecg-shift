@@ -1,0 +1,8 @@
+comparison,family,n_replicates,method_a,method_b,metric,value_a,value_b,delta,ci_low_95,ci_high_95,p_value_b2500,p_holm_exploratory
+L4_vs_L3_at_256,exploratory_posthoc,5,ecg_jepa_L3_linear_b256,ecg_jepa_L4_arm_S_b256,macro_auroc,0.9704,0.9686,-0.0018,-0.0036,-0.0002,0.032787,0.098361
+L4_vs_L3_at_1024,exploratory_posthoc,5,ecg_jepa_L3_linear_b1024,ecg_jepa_L4_arm_S_b1024,macro_auroc,0.9715,0.9718,0.0003,-0.0012,0.0018,0.694922,0.866854
+L4_vs_L3_at_pool,exploratory_posthoc,3,ecg_jepa_L3_linear_bpool,ecg_jepa_L4_arm_S_bpool,macro_auroc,0.9766,0.9773,0.0007,-0.001,0.0024,0.433427,0.866854
+L3_vs_L5_at_pool,exploratory_posthoc,3,ecg_jepa_L5_full_ft_bpool,ecg_jepa_L3_linear_bpool,macro_auroc,0.9725,0.9766,0.0042,0.0016,0.0066,0.002399,0.009596
+L4_vs_L5_superiority_pool,exploratory_posthoc,3,ecg_jepa_L5_full_ft_bpool,ecg_jepa_L4_arm_S_bpool,macro_auroc,0.9725,0.9773,0.0048,0.0027,0.0069,0.0008,0.0056
+L4_vs_L5_citl_pool,exploratory_posthoc,3,ecg_jepa_L5_full_ft_bpool,ecg_jepa_L4_arm_S_bpool,macro_abs_cal_intercept_citl,0.4008,0.1087,-0.2921,-0.4286,-0.1944,0.0008,0.0056
+Jepa_L4_vs_XR_L5_pool,exploratory_posthoc,3,xresnet_L5_full_ft_bpool,ecg_jepa_L4_arm_S_bpool,macro_auroc,0.9726,0.9773,0.0047,0.0023,0.0073,0.0008,0.0056

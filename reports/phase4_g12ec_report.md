@@ -6,48 +6,82 @@ This report records the pre-registered, single-pass locked external evaluation o
 Gate 2 cryptographic freeze (`scripts/run_phase4_g12ec.py`, `exit 0`, NVIDIA L4, wall
 time `11,761.5 s`).
 
+Crucially, unlike `Chapman-Shaoxing` and `Ningbo` (which belong to `ecg-arrhythmia
+1.0.0`, one of the upstream SSL pretraining corpora of `ECG-JEPA`), **`G12EC` is
+strictly both SSL-unseen and label-unseen** for every evaluated model family.
+
 ## 1. Cryptographic Audit Receipt and Single-Pass Integrity
 
-Full immutable audit receipt:
-[phase4_g12ec_audit_receipt.json](tables/phase4_g12ec_audit_receipt.json).
-
-- **Completed (UTC):** `2026-12-29T05:32:57Z`
+- Original single-pass execution receipt:
+  [phase4_g12ec_audit_receipt.json](tables/phase4_g12ec_audit_receipt.json)
+- Enriched read-only audit addendum (git HEAD, script SHA-256s, immutable saved
+  prediction parquet SHA-256s, deterministic eval split digests, and output table
+  hashes):
+  [phase4_g12ec_audit_receipt_v2.json](tables/phase4_g12ec_audit_receipt_v2.json)
+- **Completed (UTC):** `2026-12-29T05:32:57Z` (zero subsequent forward passes or model
+  modifications on `G12EC`).
 - **Verified `PROTOCOL.md` SHA-256:**
   `a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674` (exact match to
   committed `configs/frozen_g12ec_lock.json`)
 - **Verified `configs/frozen_g12ec.yaml` SHA-256:**
   `e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1` (exact match to
   committed `configs/frozen_g12ec_lock.json`)
-- **Verified source checkpoints:** `xresnet1d101_ptbxl.safetensors` (`c2db5aef...`),
-  `ecg_jepa_ft_ptbxl.safetensors` (`c16201d6...`), `multiblock_epoch100.pth`
-  (`61334869...`)
-- **Cohort staging & signal QA:** `10,344 / 10,344` records fetched via verified
-  directory indexes `g1/` through `g11/`; **`10,277 / 10,344` (`99.35%`)** passed
-  8-lead physical `mV` signal QA (`67` excluded) and were packed into 6 shards.
-- **Label accounting audit:** `114` replicate runs across `N in {0, 256, 1024, 5138}`
-  with zero budget violations and `5,139` strictly disjoint holdout records per split.
-- **LoRA `fp32` merge parity:** across all `26` `G12EC` LoRA runs (`Arm S` + `Arm B`),
-  maximum absolute logit difference before vs. after `merge_and_unload(safe_merge=True)`
-  was **`3.81e-06`** (26x below the `1e-4` gate).
+- **Cohort staging & QA denominator reconciliation:** `10,344 / 10,344` headers staged
+  via verified directory indexes `g1/` through `g11/`; **`10,277 / 10,344` (`99.35%`)**
+  passed physical `mV` 8-lead signal QA (`67` records excluded for flat or non-finite
+  channels; full QA-valid cohort demographics reported in
+  [table1_cohorts_qa_valid.md](tables/table1_cohorts_qa_valid.md)). Across `114`
+  replicate runs (`5,139` strictly disjoint holdout records per split), zero budget
+  violations occurred.
+- **LoRA `fp32` merge parity:** maximum absolute logit difference across all `26`
+  `G12EC` LoRA runs (`Arm S` + `Arm B`) was **`3.81e-06`** (26x below the `1e-4` gate).
 
-## 2. Pre-Registered Hypothesis Outcomes (H1 to H4, Holm-Bonferroni FWER)
+## 2. Pre-Registered Primary Hypothesis Family (`H1` to `H4`, Strictly Separated)
 
-Full inference table:
-[phase4_g12ec_hypotheses_holm.md](tables/phase4_g12ec_hypotheses_holm.md) (`B = 1,000`
-cohort-consistent replicate-averaged paired bootstrap, `seed = 42`). **All four
-pre-registered primary hypotheses (`H1`, `H2`, `H3`, and `H4`) were confirmed on the
-locked external hospital cohort:**
+To eliminate multiplicity contamination from secondary comparisons, primary inference
+was re-verified strictly read-only on the immutable saved prediction parquets in
+[g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_preregistered_hypotheses.md)
+(cohort-consistent replicate-averaged paired bootstrap at pre-registered `B = 1,000`
+plus high-resolution `B = 2,500`, `seed = 42`, step-down Holm-Bonferroni FWER across
+all six pre-registered primary tests). Note that `H4` is tested explicitly against its
+pre-registered non-inferiority margin **`-0.010` macro-AUROC** (reporting both the
+exact one-sided 95% lower bound, the conservative two-sided 95% lower bound per ICH E9,
+and the margin-shifted one-sided bootstrap p-value).
 
-| Hypothesis | Comparison (`B - A`) | Metric | Value A | Value B | Delta | 95% Bootstrap CI | `p_holm` / NI | Verdict |
-| :--- | :--- | :--- | ---: | ---: | ---: | :--- | :--- | :--- |
-| `H1_em` | `ecg_jepa_L1_em@0 - L0@0` | `\|CITL\|` | 1.8660 | 1.7636 | **-0.1023** | `[-0.1454, -0.0653]` | `p_holm = 0.0140` | Confirmed |
-| `H1_adabn` | `xr_L1_adabn_em@0 - L0@0` | `\|CITL\|` | 2.2408 | 1.7896 | **-0.4511** | `[-0.5362, -0.2817]` | `p_holm = 0.0140` | Confirmed |
-| `H2_bcts` | `ecg_jepa_L2_bcts@256 - L0@0` | `\|CITL\|` | 1.8660 | 0.4391 | **-1.4269** | `[-1.5587, -1.2635]` | `p_holm = 0.0140` | Confirmed |
-| `H3_256` | `L4_arm_S@256 - L4_arm_B@256` | AUROC | 0.8966 | 0.9686 | **+0.0719** | `[+0.0672, +0.0763]` | `p_holm = 0.0140` | Confirmed |
-| `H3_1024` | `L4_arm_S@1024 - L4_arm_B@1024` | AUROC | 0.9666 | 0.9718 | **+0.0052** | `[+0.0028, +0.0079]` | `p_holm = 0.0140` | Confirmed |
-| `L4_vs_L3` | `L4_arm_S@1024 - L3_lin@1024` | AUROC | 0.9715 | 0.9718 | +0.0003 | `[-0.0011, +0.0017]` | `p_holm = 0.6593` | Equivalent |
-| `H4_pool` | `L4_arm_S@pool - L5_ft@pool` | AUROC | 0.9725 | 0.9773 | **+0.0048** | `[+0.0028, +0.0068]` | `NI > -0.010: True` | **Superior** |
-| `Jepa_vs_XR` | `L4_arm_S@pool - XR_L5@pool` | AUROC | 0.9726 | 0.9773 | **+0.0047** | `[+0.0023, +0.0074]` | `p_holm = 0.0140` | Confirmed |
+| Hypothesis | Test Type | Comparison (`B - A`) | Metric | Value A | Value B | Delta | 95% Two-Sided CI (1-Sided NI Low) | `p_holm` (`B=1000` / `B=2500`) | Pre-Registered Verdict |
+| :--- | :--- | :--- | :--- | ---: | ---: | ---: | :--- | :--- | :--- |
+| `H1_em` | Superiority | `ecg_jepa_L1_em@0 - L0@0` | `\|CITL\|` | 1.8660 | 1.7636 | **-0.1023** | `[-0.1438, -0.0642]` | `0.00999` / `0.0040` | **Confirmed** |
+| `H1_adabn` | Superiority | `xr_L1_adabn_em@0 - L0@0` | `\|CITL\|` | 2.2408 | 1.7896 | **-0.4511** | `[-0.5320, -0.2865]` | `0.00999` / `0.0040` | **Confirmed** |
+| `H2_bcts` | Superiority | `ecg_jepa_L2_bcts@256 - L0@0` | `\|CITL\|` | 1.8660 | 0.4391 | **-1.4269** | `[-1.5568, -1.2753]` | `0.00999` / `0.0040` | **Confirmed** |
+| `H3_256` | Superiority | `L4_arm_S@256 - L4_arm_B@256` | AUROC | 0.8966 | 0.9686 | **+0.0719** | `[+0.0673, +0.0766]` | `0.00999` / `0.0040` | **Confirmed** |
+| `H3_1024` | Superiority | `L4_arm_S@1024 - L4_arm_B@1024` | AUROC | 0.9666 | 0.9718 | **+0.0052** | `[+0.0026, +0.0078]` | `0.00999` / `0.0040` | **Confirmed** |
+| `H4_pool_ni` | NI (`-0.010`) | `L4_arm_S@pool - L5_ft@pool` | AUROC | 0.9725 | 0.9773 | **+0.0048** | `[+0.0026, +0.0070]` (`1s: +0.0031`) | `0.00599` / `0.0024` | **Non-inferior (Confirmed)** |
+
+### Exploratory Post-Hoc Comparisons (Separate Holm Family, `B = 2,500`)
+
+Full table: [g12ec_exploratory_comparisons.md](tables/g12ec_exploratory_comparisons.md).
+Separating exploratory tests reveals an essential practical Pareto nuance:
+
+- **Frozen linear probing (`L3`, `4,614` params) matches LoRA up to `N = 1,024` and
+  already beats fixed-schedule `L5` at `pool`:**
+  - `L4_arm_S@256 - L3_linear@256`: `delta = -0.0018` (`p_holm = 0.0984`, no LoRA
+    advantage at `N = 256`).
+  - `L4_arm_S@1024 - L3_linear@1024`: `delta = +0.0003` (`p_holm = 0.8669`,
+    statistically indistinguishable).
+  - `L4_arm_S@pool - L3_linear@pool`: `delta = +0.0007` AUROC (`p_holm = 0.8669`),
+    while `L4 Arm S` pulls ahead on AUPRC (`0.8745` vs. `0.8670`), Brier (`0.0166` vs.
+    `0.0183`), and ECE (`0.0072` vs. `0.0096`), and `L3` holds the lowest macro
+    `|CITL|` (`0.0741`).
+  - `L3_linear@pool - L5_full_ft@pool`: **`+0.0042` AUROC (`p_holm = 0.0096`)**.
+- **Exploratory superiority over fixed-schedule full fine-tuning (`L5`):**
+  - `L4_arm_S@pool - L5_full_ft@pool`: `+0.0048` AUROC (`p_holm = 0.0056`), `-0.2921`
+    `|CITL|` (`p_holm = 0.0056`).
+  - `L4_arm_S@pool - XR_L5_full_ft@pool`: `+0.0047` AUROC (`p_holm = 0.0056`).
+  - *Caveat:* Because fixed-schedule `L5` ran 8 epochs without early stopping or
+    post-hoc BCTS (`cal_slope = 0.47` to `0.62` across all 6 classes), a dedicated
+    budget-matched fair-`L5` ablation (`85/15` internal early stopping + LR/WD sweep +
+    BCTS inside `N = pool`) is evaluated separately on development cohorts (`Phase 5A`,
+    never touching locked `G12EC`).
 
 ## 3. Complete `G12EC` Adaptation Ladder (`L0` to `L5`)
 
@@ -80,19 +114,7 @@ metrics: [phase4_g12ec_per_class.md](tables/phase4_g12ec_per_class.md).
 
 ![Phase 4 locked G12EC adaptation ladder](figures/phase4_g12ec_ladder.png)
 
-Per-class verification confirms two crucial points:
-
-1. **No `LBBB` anomaly on `G12EC`:** Unlike `Chapman-Shaoxing` (where upstream
-   `ConditionNames_SNOMED-CT.csv` collapsed `LAFB`/`LPFB` into `164909002`), `G12EC`
-   has `0/231` `LBBB + RBBB` co-labels and achieves `0.9715` zero-shot `LBBB` AUROC
-   (`0.9854` with `L4 Arm S pool`).
-2. **Tight per-class calibration of `L4 Arm S` vs. `L5 Full FT` overconfidence:** At
-   `N = pool`, `ECG-JEPA L4 Arm S` places every single class within `[-0.094, +0.079]`
-   of zero `CITL` (`1AVB +0.057`, `AF +0.079`, `LBBB -0.094`, `RBBB -0.085`, `SB
-   -0.051`, `STach -0.014`), whereas `ECG-JEPA L5 Full FT` drifts to `AF +0.958` and
-   `SB -0.398` (3.7x higher macro `|CITL|` and 3.4x higher calibration slope error).
-
-![Phase 4 locked G12EC reliability diagrams](figures/phase4_g12ec_reliability.png)
+![Phase 4 locked G12EC pooled reliability diagrams](figures/phase4_g12ec_reliability.png)
 
 ## 4. Pre-Specified Sensitivity Analyses on Locked `G12EC`
 
@@ -102,51 +124,58 @@ Per-class verification confirms two crucial points:
    `|delta_auroc| <= 0.0001`.
 2. **Rhythm-annotated slice (`has_rhythm_label == 1`,
    [phase4_g12ec_rhythm_slice_sensitivity.md](tables/phase4_g12ec_rhythm_slice_sensitivity.md)):**
-   Restricting evaluation to records carrying at least one rhythm annotation
-   (`n_eval_has_rhythm_mean = 2,891` of `5,139`, `56.2%`) lifts macro-AUROC across
-   every method (`+0.0003` to `+0.0178`; `ECG-JEPA L4 Arm S pool = 0.9796`, `L4 Arm B
-   pool = 0.9806` vs. `ECG-JEPA L5 Full FT = 0.9729` and `XResNet L5 = 0.9760`),
-   preserving all relative rankings.
+   Evaluating on rhythm-coded records (`n_eval_has_rhythm_mean = 2,891` of `5,139`,
+   `56.2%`) raises macro-AUROC across every method (`+0.0003` to `+0.0178`; `ECG-JEPA
+   L4 Arm S pool = 0.9796`), while noting a concomitant `|CITL|` shift (`0.074 ->
+   0.498` for `L3 pool`) because excluding non-rhythm records alters rhythm base rates.
 3. **`SB` physiological HR-zone error decomposition
-   ([phase4_g12ec_sb_hr_zone.md](tables/phase4_g12ec_sb_hr_zone.md)):** Replicates
-   the exact same label-policy boundary mechanism seen in China on a completely unseen
-   US hospital cohort (`n = 5,139`):
-   - `JEPA L0`: `88.55%` sensitivity for deep bradycardia (`< 50 bpm`, `19` FN) vs.
-     **`2.95%` sensitivity in `50 to 60 bpm` (`626 / 645` missed = `93.57%` of all `SB`
-     false negatives)**.
-   - `JEPA L1 EM`: `50 to 60 bpm` sensitivity stays at **`4.34%`** (`617` FN = `94.05%`
-     of all FN).
-   - `JEPA L2 BCTS (256)`: lifts `50 to 60 bpm` sensitivity 15x to `44.81%` (`356` FN).
+   ([phase4_g12ec_sb_hr_zone.md](tables/phase4_g12ec_sb_hr_zone.md)):** Replicates the
+   exact `50 to 60 bpm` policy-boundary mechanism on strictly unseen US hospital data:
+   - `JEPA L0`: `88.55%` sensitivity for `< 50 bpm` (`19` FN) vs. **`2.95%` in `50 to
+     60 bpm` (`626 / 645` missed = `93.57%` of all `SB` false negatives)**.
+   - `JEPA L1 EM`: `50 to 60 bpm` sensitivity stays at `4.34%` (`94.05%` of all FN).
+   - `JEPA L2 BCTS (256)`: lifts `50 to 60 bpm` sensitivity 15x to `44.81%`.
    - `JEPA L4 Arm S (1024)`: reaches **`100.0%` (`< 50 bpm`, `0` FN)** and **`88.84%`
-     (`50 to 60 bpm`, `72` FN)** with `99.76%` specificity above `60 bpm`.
+     (`50 to 60 bpm`)** with `99.76%` specificity above `60 bpm`.
 
 ![Phase 4 locked G12EC SB HR-zone decomposition](figures/phase4_g12ec_sb_hr_zone.png)
 
-## 5. Cross-Hospital Synthesis (All 5 Cohorts, Tracks A and B)
+## 5. Exploratory Clinical Utility and Demographic Fairness Audits (Read-Only on Saved `G12EC` Predictions)
 
-Across **82,293 clinical 12-lead ECGs** spanning Germany (`PTB-XL`), China
-(`Chapman-Shaoxing`, `Ningbo`), and the United States (`G12EC`, `MIMIC-IV-ECG`),
-`ecg-shift` establishes four consistent empirical laws:
+All analyses in this section were computed strictly read-only from the immutable
+single-pass `G12EC` prediction parquets without retraining or threshold selection on
+`G12EC` and are explicitly labeled **exploratory**:
 
-1. **Cross-hospital ECG shift is dominated by calibration and label-policy shift, not
-   waveform feature collapse:** Zero-shot models retain `0.955` to `0.987` macro-AUROC
-   across continents while failing catastrophically on probability calibration (`SB`
-   `CITL = +3.97` to `+7.83`), with **`93.6%` to `96.0%`** of `SB` false negatives
-   concentrated in the `50 to 60 bpm` hospital annotation-boundary zone.
-2. **Label-free prior adjustment (`L1`) is shift-dependent, whereas 7-parameter `BCTS`
-   at `N = 256` (`L2`) is universally robust:** `Saerens EM` reduces `|CITL|` modestly
-   under moderate US prevalence shift (`G12EC`: `-0.102`, `p_holm = 0.014`) and solves
-   pure prevalence shift (`STach`), but worsens calibration under severe concept or
-   taxonomy shift (`Chapman-Shaoxing` and `Ningbo`). In contrast, `L2 BCTS` (`7`
-   parameters, `N = 256` labels) reduces `|CITL|` by **4.2x to 7.8x** across every
-   hospital and architecture.
-3. **Source-initialized LoRA (`L4 Arm S`) dominates both backbone-direct LoRA (`Arm B`)
-   and full fine-tuning (`L5`):** Across all three target hospitals (`Chapman-Shaoxing`,
-   `Ningbo`, and locked `G12EC`), `Arm S` beats `Arm B` by `+0.058` to `+0.091` AUROC
-   at `N = 256`, preserves masked-class performance (`Ningbo af_or_afl 0.9747 ->
-   0.9892`), and **strictly outperforms `85.4M`-parameter full fine-tuning (`L5`) in
-   both AUROC and calibration** while updating only **`0.52%`** of encoder parameters
-   (`446,982` params, `fp32` merge diff `<= 7.63e-06`).
-4. **Lossless `wfdb` v7 FLAC `516` storage (`#1090`) is production-ready:** `26,799 /
-   26,799` (`100%`) bit-exact and mask-exact roundtrips across `PTB-XL` (`3.424x`,
-   70.79% savings) and `MIMIC-IV-ECG` (`4.331x`, 76.91% savings, `p99 read <= 7.42 ms`).
+1. **Operating-point performance and multi-label alert burden
+   ([clinical_operating_points.md](tables/clinical_operating_points.md),
+   [clinical_alert_burden.md](tables/clinical_alert_burden.md)):**
+   - Despite `0.9674` AUROC, uncalibrated `JEPA L0` achieves only `0.6456` macro-F1
+     and `0.5725` sensitivity at `p >= 0.5` (`XResNet L0`: `0.5863` F1, `0.5295`
+     sensitivity), under-alerting at `0.297` alerts/ECG against `0.491` true
+     labels/ECG (`74.5%` exact-match rate).
+   - `L2 BCTS` (`7` params, `N = 256`) raises `JEPA` F1 to `0.7397` (`+0.094`) and
+     `XResNet` F1 to `0.7432` (`+0.157`), lifting exact-match rate to `81.0%`.
+   - `L4 Arm S (pool)` achieves the best overall clinical balance: **`0.8281` F1**,
+     **`0.9357` `Sens@Spec=95%`**, and **`88.39%` exact-match rate** (`0.478`
+     alerts/ECG), ahead of `L5 Full FT` (`0.8245` F1, `0.9233` `Sens@Spec=95%`).
+2. **Decision Curve Analysis (Vickers & Elkin Net Benefit,
+   [clinical_decision_curves.md](tables/clinical_decision_curves.md)):**
+   - On `SB` at low clinical thresholds (`p_t = 0.05`), uncalibrated `JEPA L0` delivers
+     **lower net benefit (`0.077`) than Treat-All (`0.119`)**, proving that severe
+     miscalibration causes net clinical harm even when AUROC is `0.979`.
+   - `L2 BCTS (N = 256)` immediately restores positive clinical utility above Treat-All
+     (`NB = 0.142`), and `L4 Arm S (pool)` achieves `NB = 0.159` across `p_t = 0.05`
+     to `0.50`.
+3. **Demographic subgroup fairness (`sex` and `age_band`,
+   [demographic_subgroup_fairness.md](tables/demographic_subgroup_fairness.md)):**
+   - `L4 Arm S (pool)` improves discrimination and slashes `|CITL|` in every sex and
+     age stratum while shrinking the `<50` vs. `>=70` AUROC gap by 3.3x (`0.0204` under
+     `L0` -> `0.0061` under `L4 Arm S`), maintaining balanced sex calibration (`Female
+     |CITL| = 0.173`, `Male |CITL| = 0.168`).
+   - Residual `<50` calibration error (`|CITL| = 0.357` vs. `0.183` in `50 to 69`)
+     reflects lower arrhythmia base rates in younger patients and demonstrates why
+     subgroup-level calibration auditing remains mandatory alongside global metrics.
+
+![Exploratory Decision Curve Analysis on Locked G12EC](figures/g12ec_decision_curves.png)
+
+![Exploratory Demographic Subgroup Fairness on Locked G12EC](figures/g12ec_subgroup_fairness.png)
