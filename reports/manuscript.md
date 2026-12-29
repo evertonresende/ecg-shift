@@ -27,8 +27,7 @@ label-accounted adaptation ladder (`L0` source-only, `L1` inductive label-free S
 EM / AdaBN, `L2` 7-parameter BCTS, `L3` frozen-feature linear probe, `L4` two-arm LoRA
 `Arm S` vs. `Arm B` merged in `fp32`, and `L5` full fine-tuning at `pool`) across
 budgets `N in {0, 256, 1024, pool}` enforced by `LabelBudgetLedger` with zero hidden
-target validation splits. Complementarily (Track B), we validate lossless `wfdb` v7
-FLAC format `516` (`MIT-LCP/wfdb-python#1090`) across `26,799` records.
+target validation splits.
 
 **Results:** Cross-hospital ECG shift is dominated by calibration collapse from
 label-policy divergence rather than waveform feature failure. Objective heart-rate
@@ -46,15 +45,15 @@ source-initialized `L4 Arm S` beat backbone-direct `Arm B` (`+0.0719` AUROC at `
 256`, `+0.0052` at `N = 1,024`; `p_holm = 0.0040`), and `H4` `L4 Arm S` (`446,982`
 params, `0.52%` of encoder, `fp32` merge diff `<= 3.81e-06`) was confirmed non-inferior
 to `85.4M`-param `L5` full fine-tuning against margin `-0.010` (`delta = +0.0048`, 95%
-two-sided CI `[+0.0026, +0.0070]`, `p_holm = 0.0024`). Exploratory analyses reveal an
-actionable Pareto frontier: frozen-feature `L3` (`4,614` params) matches `L4` up to
-`N = 1,024` and already outperforms fixed-schedule `L5` (`+0.0042` AUROC, `p_holm =
-0.0096`), while Decision Curve Analysis proves zero-shot `L0` yields net clinical harm
-on `SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`), immediately reversed
-by `L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`). In Track B,
-`26,799 / 26,799` (`100%`) FLAC `516` roundtrips were bit-exact and mask-exact
-(`3.424x` on `PTB-XL`; `4.331x` on `MIMIC-IV-ECG`, projecting `96.51 GB -> 22.28 GB`,
-95% CI `[22.17, 22.39] GB`, across the 800,035-record archive).
+two-sided CI `[+0.0026, +0.0070]`, `p_holm = 0.0024`). Exploratory analyses reveal an actionable Pareto frontier (`L2 -> L3 -> L4`):
+frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `N =
+256`, `N = 1,024`, and `N = pool` (`p_holm = 0.098 / 0.867 / 0.867`), achieves the
+lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats fixed-schedule
+`L5` (`+0.0042` AUROC, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in
+AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
+Decision Curve Analysis further proves zero-shot `L0` yields net clinical harm on
+`SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`), immediately reversed by
+`L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`).
 
 **Conclusions:** Safe cross-hospital ECG deployment requires separating label-policy
 shift from acquisition shift, auditing subgroup calibration and clinical net benefit
@@ -84,10 +83,11 @@ three distinct mechanisms:
 `ecg-shift` addresses these three gaps simultaneously through a clean-room MIT / CC BY
 4.0 benchmark featuring: (i) forensic multi-hospital data and spectral auditing across
 `82,293` ECGs, (ii) strictly budget-accounted adaptation (`L0` to `L5`) validated via a
-cryptographically locked single-pass external test on **SSL-unseen** `G12EC`, (iii)
+cryptographically locked single-pass external test on **SSL-unseen** `G12EC`, and (iii)
 TRIPOD+AI clinical utility (Decision Curve Analysis, operating points, alert burden)
-and demographic fairness audits, and (iv) large-scale bit-exact validation of `wfdb` v7
-FLAC format `516` (`MIT-LCP/wfdb-python#1090`).
+and demographic fairness audits. A complementary standalone engineering study validating
+lossless `wfdb` v7 FLAC format `516` storage (`MIT-LCP/wfdb-python#1090`) is reported
+separately in [track_b_wfdb_flac_report.md](track_b_wfdb_flac_report.md).
 
 ---
 
@@ -244,12 +244,13 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
 
 ### 3.4 Clinical Utility, Pareto Frontier, and Demographic Fairness (Exploratory)
 
-- **Pareto frontier across budgets:** On `G12EC`, frozen-feature `L3 Linear` (`4,614`
-  params) matches `L4 Arm S` on AUROC at `N = 256` (`0.9704` vs. `0.9686`, `p_holm =
-  0.098`) and `N = 1,024` (`0.9715` vs. `0.9718`, `p_holm = 0.867`), achieves the lowest
-  `pool` `|CITL|` (`0.0741`), and beats fixed-schedule `L5` (`+0.0042`, `p_holm =
-  0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC (`0.8745`), Brier (`0.0166`),
-  F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
+- **Pareto frontier across budgets (`L2 -> L3 -> L4`):** On `G12EC`, frozen-feature
+  `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `N = 256` (`0.9704`
+  vs. `0.9686`, `p_holm = 0.098`), `N = 1,024` (`0.9715` vs. `0.9718`, `p_holm =
+  0.867`), and `N = pool` (`0.9766` vs. `0.9773`, `p_holm = 0.867`), achieves the
+  lowest `pool` `|CITL|` (`0.0741` vs. `0.1087`), and beats fixed-schedule `L5`
+  (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC
+  (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
 - **Decision Curve Analysis (Net Benefit):** Zero-shot `JEPA L0` yields **net clinical
   harm** on `SB` at `p_t = 0.05` (`NB = 0.077 < Treat All 0.119`); `L2 BCTS (N = 256)`
   immediately restores positive utility (`NB = 0.142`), and `L4 Arm S (pool)` reaches
@@ -261,30 +262,17 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
   (`0.357` vs. `0.183` in `50 to 69`) due to lower younger-adult prevalence
   ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
 
-### 3.5 Track B: `wfdb` v7 FLAC Format `516` Storage Validation (`#1090`)
+### 3.5 Phase 5 Supplementary GPU Extensions *(In Progress on Development Cohorts)*
 
-Across `26,799` records (`21,799` `PTB-XL` + `5,000` `MIMIC-IV-ECG`, `1.608` billion
-16-bit samples), **100.0%** passed bit-exact and mask-exact roundtrips with compliant
-2-file 12-lead splitting: `PTB-XL` achieved `3.424x` (`4.70 bits/sample`, `70.79%`
-savings, `p99 read = 5.41 ms`) and `MIMIC-IV-ECG` achieved `4.331x` (`3.71
-bits/sample`, `76.91%` savings, `p99 read = 7.42 ms`), driven by ADC gain (`200` vs.
-`1000 ADU/mV`), a `+60%` bimodal hardware bandwidth split (`6.537x` vs. `4.080x`), and
-QRS density (`SB 3.854x` vs. `STach 3.110x`). Extrapolating to the `800,035`-record
-`MIMIC-IV-ECG` archive projects shrinking storage from `96.51 GB` to **`22.28 GB`
-(95% bootstrap CI `[22.17, 22.39] GB`, `76.91%` savings `[76.80%, 77.02%]`)**.
-
-### 3.6 Phase 5 Supplementary GPU & Multi-Codec Extensions *(Scheduled Post-Lock)*
-
-To address fair-`L5` regularization, source-seed variance, 3rd architecture control, and
-multi-codec storage baselines without ever touching locked `G12EC`,
+To address fair-`L5` regularization, source-seed variance, and a third SSL-unseen
+architecture control without ever touching locked `G12EC`,
 `scripts/run_phase5_gpu_mit_upgrades.py` extends development-cohort validation with:
-(5A) budget-matched fair `L5` (`85/15` internal early stopping + LR/WD grid + post-hoc
-BCTS inside `N = pool`) vs. `L4 Arm S (+ BCTS)` and `L3` on `Chapman-Shaoxing` and
-`Ningbo`; (5B) 3-seed `PTB-XL` source training (`42, 137, 2026`) across `XResNet1D101`,
-`ECG-JEPA`, and clean-room `InceptionTime1D` (100% SSL-unseen); and (5C) multi-codec
-Track B comparison (`16`, `212`, `gzip`, `zstd`, `516`, FLAC levels `0.0/0.5/1.0`) with
-warm vs. `POSIX_FADV_DONTNEED` cold-cache decode latency across `2,000` clinical ECGs.
-*(Results will populate directly into this section upon Phase 5 GPU completion.)*
+(5A) budget-matched fair `L5` (`85/15` internal early stopping + 3-config LR/WD grid +
+post-hoc BCTS strictly inside `N = pool`) vs. `L4 Arm S (+ BCTS)` and `L3` on
+`Chapman-Shaoxing` (`K = 3`) and `Ningbo` (`K = 1`); and (5B) 3-seed `PTB-XL` source
+training (`42, 137, 2026`) across `XResNet1D101`, `ECG-JEPA`, and clean-room
+`InceptionTime1D` (100% SSL-unseen). *(Final Phase 5A and 5B tables populate directly
+into this section upon GPU completion.)*
 
 ---
 

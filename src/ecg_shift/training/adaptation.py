@@ -557,6 +557,49 @@ if _TORCH_AVAILABLE:
             final_train_loss=final_loss,
         )
 
+    def _merge_and_verify_lora_fp32(
+        peft_model: Any,
+        probe_signals_f16: np.ndarray,
+        *,
+        device: torch.device,
+        merge_parity_tol: float,
+        arm_label: str,
+    ) -> tuple[nn.Module, float]:
+        """Merge LoRA weights and verify exact IEEE-754 fp32 logit parity.
+
+        Temporarily disables CUDA TF32 (10-bit mantissa) during the merge and
+        8-record probe so fp32 parity is verified at true 23-bit precision
+        even when TF32 is enabled for faster training.
+        """
+        peft_model.eval()
+        probe_n = min(8, int(probe_signals_f16.shape[0]))
+        probe_x = torch.from_numpy(
+            np.asarray(probe_signals_f16[:probe_n], dtype=np.float32)
+        ).to(device)
+        is_cuda = device.type == "cuda"
+        prev_matmul_tf32 = bool(torch.backends.cuda.matmul.allow_tf32)
+        prev_cudnn_tf32 = bool(torch.backends.cudnn.allow_tf32)
+        if is_cuda:
+            torch.backends.cuda.matmul.allow_tf32 = False
+            torch.backends.cudnn.allow_tf32 = False
+        try:
+            with torch.inference_mode():
+                pre_merge = peft_model.to(dtype=torch.float32)(probe_x)
+            merged_model = merge_lora_fp32(peft_model).to(device).eval()
+            with torch.inference_mode():
+                post_merge = merged_model(probe_x)
+        finally:
+            if is_cuda:
+                torch.backends.cuda.matmul.allow_tf32 = prev_matmul_tf32
+                torch.backends.cudnn.allow_tf32 = prev_cudnn_tf32
+        max_diff = float((pre_merge - post_merge).abs().max().item())
+        if not math.isfinite(max_diff) or max_diff > merge_parity_tol:
+            raise RuntimeError(
+                f"LoRA fp32 merge parity check failed for {arm_label}: "
+                f"max_abs_diff={max_diff:.3e} > tol={merge_parity_tol:.3e}"
+            )
+        return merged_model, max_diff
+
     def adapt_ecg_jepa_lora(
         base_model: nn.Module,
         bundle: CohortTensorBundle,
@@ -610,25 +653,16 @@ if _TORCH_AVAILABLE:
         )
         del opt
 
-        # Verify fp32 pre-merge vs post-merge numerical parity on adaptation waveforms
-        # (never reading held-out evaluation waveforms before final inference).
-        peft_model.eval()
-        probe_n = min(8, len(adapt_b.record_ids))
-        probe_x = torch.from_numpy(
-            np.asarray(adapt_b.signals_f16[:probe_n], dtype=np.float32)
-        ).to(dev)
-        with torch.inference_mode():
-            pre_merge = peft_model.to(dtype=torch.float32)(probe_x)
-        merged_model = merge_lora_fp32(peft_model).to(dev).eval()
+        # Verify true IEEE-754 fp32 pre-merge vs post-merge numerical parity on
+        # adaptation waveforms (temporarily disabling TF32 10-bit matmul rounding).
+        merged_model, max_diff = _merge_and_verify_lora_fp32(
+            peft_model,
+            adapt_b.signals_f16,
+            device=dev,
+            merge_parity_tol=merge_parity_tol,
+            arm_label=f"Arm {arm}",
+        )
         del peft_model
-        with torch.inference_mode():
-            post_merge = merged_model(probe_x)
-        max_diff = float((pre_merge - post_merge).abs().max().item())
-        if not math.isfinite(max_diff) or max_diff > merge_parity_tol:
-            raise RuntimeError(
-                f"LoRA fp32 merge parity check failed for Arm {arm}: "
-                f"max_abs_diff={max_diff:.3e} > tol={merge_parity_tol:.3e}"
-            )
 
         eval_logits, _ = predict_logits_and_embeddings(
             merged_model,
@@ -1013,22 +1047,14 @@ if _TORCH_AVAILABLE:
         )
         del opt
         peft_model.load_state_dict(best_state)
-        peft_model.eval()
-        probe_n = min(8, len(train_b.record_ids))
-        probe_x = torch.from_numpy(
-            np.asarray(train_b.signals_f16[:probe_n], dtype=np.float32)
-        ).to(dev)
-        with torch.inference_mode():
-            pre_merge = peft_model.to(dtype=torch.float32)(probe_x)
-        merged_model = merge_lora_fp32(peft_model).to(dev).eval()
+        merged_model, max_diff = _merge_and_verify_lora_fp32(
+            peft_model,
+            train_b.signals_f16,
+            device=dev,
+            merge_parity_tol=merge_parity_tol,
+            arm_label=f"Arm {arm} ES+BCTS",
+        )
         del peft_model
-        with torch.inference_mode():
-            post_merge = merged_model(probe_x)
-        max_diff = float((pre_merge - post_merge).abs().max().item())
-        if not math.isfinite(max_diff) or max_diff > merge_parity_tol:
-            raise RuntimeError(
-                f"LoRA fp32 merge parity failed: {max_diff:.3e} > {merge_parity_tol:.3e}"
-            )
 
         eval_logits_raw, _ = predict_logits_and_embeddings(
             merged_model,

@@ -385,8 +385,14 @@ def run_experiment_5a_fair_l5_ablation(
         # Precompute frozen source embeddings once for fast L3 Linear reference
         jepa_gpu = jepa_ft_cpu.to(device)
         _, jepa_emb = predict_logits_and_embeddings(
-            jepa_gpu, bundle.signals_f16, batch_size=64, device=device, use_amp=True
+            jepa_gpu,
+            bundle.signals_f16,
+            batch_size=64,
+            device=device,
+            use_amp=True,
+            extract_embeddings=True,
         )
+        assert jepa_emb is not None
         jepa_ft_cpu.to("cpu")
         torch.cuda.empty_cache()
 
@@ -403,6 +409,7 @@ def run_experiment_5a_fair_l5_ablation(
             # 1. L3 Linear reference (pool)
             l3_led = LabelBudgetLedger(target_site=cohort_name, budget_n=pool_n)
             l3_out = adapt_linear_head_on_features(
+                jepa_ft_cpu.head,
                 jepa_emb,
                 bundle,
                 draw,
@@ -835,7 +842,9 @@ def run_experiment_5b_multiseed_and_3rd_arch(
             batch_size=64,
             device=device,
             use_amp=True,
+            extract_embeddings=True,
         )
+        assert chap_emb_all is not None
         model_cpu.to("cpu")
         torch.cuda.empty_cache()
 
@@ -934,6 +943,7 @@ def run_experiment_5b_multiseed_and_3rd_arch(
                 )
             led_l3 = LabelBudgetLedger(target_site="Chapman-Shaoxing", budget_n=b_lim)
             out_l3 = adapt_linear_head_on_features(
+                model_cpu.head,
                 chap_emb_all,
                 chap_bundle,
                 dr,
@@ -1006,7 +1016,9 @@ def run_experiment_5b_multiseed_and_3rd_arch(
             batch_size=64,
             device=device,
             use_amp=True,
+            extract_embeddings=True,
         )
+        assert ning_emb_all is not None
         model_cpu.to("cpu")
         torch.cuda.empty_cache()
 
@@ -1050,6 +1062,7 @@ def run_experiment_5b_multiseed_and_3rd_arch(
             target_site="Ningbo", budget_n=len(d_pool_n.adapt_ids)
         )
         out_nl3 = adapt_linear_head_on_features(
+            model_cpu.head,
             ning_emb_all,
             ningbo_bundle,
             d_pool_n,
@@ -1142,7 +1155,8 @@ def run_experiment_5b_multiseed_and_3rd_arch(
                 device=device,
             )
             save_checkpoint_safetensors(inc_model, inc_ckpt)
-            best_ep, best_val = res_inc.best_epoch, res_inc.best_val_auroc
+            best_ep = int(res_inc["best_epoch"])
+            best_val = float(res_inc["best_val_auroc"])
         ckpt_rows.append(
             {
                 "model_family": "inceptiontime1d",
@@ -1193,7 +1207,8 @@ def run_experiment_5b_multiseed_and_3rd_arch(
                 device=device,
             )
             save_checkpoint_safetensors(xr_model, xr_ckpt)
-            best_ep, best_val = res_xr.best_epoch, res_xr.best_val_auroc
+            best_ep = int(res_xr["best_epoch"])
+            best_val = float(res_xr["best_val_auroc"])
         ckpt_rows.append(
             {
                 "model_family": "xresnet1d101",
@@ -1251,7 +1266,8 @@ def run_experiment_5b_multiseed_and_3rd_arch(
                 device=device,
             )
             save_checkpoint_safetensors(ft_model, ft_ckpt)
-            best_ep, best_val = res_ft.best_epoch, res_ft.best_val_auroc
+            best_ep = int(res_ft["best_epoch"])
+            best_val = float(res_ft["best_val_auroc"])
         ckpt_rows.append(
             {
                 "model_family": "ecg_jepa",
@@ -1346,24 +1362,31 @@ def main() -> None:
             n_per_dataset=args.n_codec_per_dataset,
         )
 
+    if args.skip_5a and args.skip_5b:
+        print(
+            f"\n[Phase 5] Exp 5C ONLY completed in {time.perf_counter() - t_all:.1f}s!",
+            flush=True,
+        )
+        return
+
     print("[Phase 5] Loading 250 Hz 8-lead cohorts into RAM...", flush=True)
     ptb_train = load_cohort_shards_in_memory(
         shards_dir / "ptbxl",
         manifests_dir / "ptbxl_shard_index.parquet",
         manifests_dir / "ptbxl_manifest.parquet",
-        split_filter="train",
+        split="train",
     )
     ptb_val = load_cohort_shards_in_memory(
         shards_dir / "ptbxl",
         manifests_dir / "ptbxl_shard_index.parquet",
         manifests_dir / "ptbxl_manifest.parquet",
-        split_filter="val",
+        split="val",
     )
     ptb_test = load_cohort_shards_in_memory(
         shards_dir / "ptbxl",
         manifests_dir / "ptbxl_shard_index.parquet",
         manifests_dir / "ptbxl_manifest.parquet",
-        split_filter="test",
+        split="test",
     )
     chap_bundle = load_cohort_shards_in_memory(
         shards_dir / "chapman_shaoxing",

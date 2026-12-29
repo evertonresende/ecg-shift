@@ -4,9 +4,10 @@ Benchmark for cross-hospital 12-lead ECG distribution shift, label-budgeted doma
 adaptation, clinical utility/fairness auditing, and `wfdb` v7 FLAC (`#1090`) lossless
 storage validation.
 
-- **Unified Manuscript (IMRaD + Limitations):** [reports/manuscript.md](reports/manuscript.md)
-- **Pre-Registration Protocol (Gate 2 Frozen):** [PROTOCOL.md](PROTOCOL.md) · [configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json)
-- **TRIPOD+AI Checklist & Open-Science Docs:** [docs/tripod_ai_checklist.md](docs/tripod_ai_checklist.md) · [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md) · [docs/data_availability_and_reproducibility.md](docs/data_availability_and_reproducibility.md) · [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md)
+- **Track A Manuscript (Clinical-Methodological Study, IMRaD + Limitations):** [reports/manuscript.md](reports/manuscript.md)
+- **Track B Storage Validation Package (`MIT-LCP/wfdb-python#1090`, merged):** [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md) · [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md)
+- **Pre-Registration Protocol (Repo-Local Gate 2 Lock):** [PROTOCOL.md](PROTOCOL.md) · [configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json)
+- **TRIPOD+AI & Reproducibility Docs:** [docs/tripod_ai_checklist.md](docs/tripod_ai_checklist.md) · [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md) · [docs/data_availability_and_reproducibility.md](docs/data_availability_and_reproducibility.md)
 
 ## Scope
 
@@ -19,18 +20,23 @@ storage validation.
   `Chapman-Shaoxing` (primary dev target, **SSL-seen** for `ECG-JEPA`), `Ningbo`
   (label-policy diagnostic cohort with `AF` masked + `af_or_afl`, **SSL-seen** for
   `ECG-JEPA`), and `G12EC` (locked single-pass external test, **strictly SSL-unseen and
-  label-unseen** for all models).
-- **Track B (`wfdb` v7 FLAC Format `516`, `MIT-LCP/wfdb-python#1090`):**
-  Validates bit-exact, mask-exact, and metadata-exact roundtrips, compression ratio,
-  codec comparisons (`16`, `212`, `gzip`, `zstd`, `516`, FLAC levels), and warm vs.
-  cold-cache (`POSIX_FADV_DONTNEED`) latency across all **21,799** `PTB-XL` records and
-  a deterministic **5,000-subject** `MIMIC-IV-ECG` subset (`seed=42`).
+  label-unseen** for all models). Clean-room CNN architectures (`XResNet1D101` and
+  `InceptionTime1D`) are **100% SSL-unseen** across all target hospitals.
+- **Track B (Standalone Engineering Study: `wfdb` v7 FLAC Format `516`, `MIT-LCP/wfdb-python#1090` merged):**
+  Independently validates bit-exact, mask-exact, and metadata-exact roundtrips,
+  compression ratio, multi-codec comparisons (`16`, `212`, `gzip`, `zstd`, `516`, FLAC
+  levels), and warm vs. cold-cache (`POSIX_FADV_DONTNEED`) decode latency across all
+  **21,799** `PTB-XL` records and a deterministic **5,000-subject** `MIMIC-IV-ECG`
+  subset (`seed=42`). Track B is packaged separately from the Track A manuscript in
+  [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md) and
+  [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md).
 
 ## Key Empirical Results
 
 1. **Pre-Registered Locked External Evaluation on `G12EC` (`n = 10,277` QA-valid, strictly SSL-unseen, [reports/phase4_g12ec_report.md](reports/phase4_g12ec_report.md)):**
-   - Executed strictly once after Gate 2 cryptographic freeze
-     ([phase4_g12ec_audit_receipt.json](reports/tables/phase4_g12ec_audit_receipt.json),
+   - Executed strictly once after repo-local Gate 2 cryptographic freeze (tamper-evident
+     in git history prior to external Zenodo DOI archival;
+     [phase4_g12ec_audit_receipt.json](reports/tables/phase4_g12ec_audit_receipt.json),
      enriched hash addendum [phase4_g12ec_audit_receipt_v2.json](reports/tables/phase4_g12ec_audit_receipt_v2.json)).
    - **All four pre-registered primary hypotheses confirmed** (strictly separated
      6-test primary Holm-Bonferroni family at `B = 1,000` / `B = 2,500`,
@@ -39,12 +45,13 @@ storage validation.
      - `H2`: 7-parameter `L2 BCTS` at `N = 256` slashes `|CITL|` 4.2x (`1.866 -> 0.439`, `-1.427`; `p_holm = 0.00999` / `0.0040`).
      - `H3`: source-initialized `L4 Arm S` beats backbone-direct `Arm B` (`+0.0719` AUROC at `N = 256`, `+0.0052` at `N = 1,024`; `p_holm = 0.00999` / `0.0040`).
      - `H4`: `L4 Arm S` (`446,982` params, `0.52%` of encoder, `fp32` merge diff `<= 3.81e-06`) is **confirmed non-inferior** to `85.4M`-param `L5 Full FT` against margin `-0.010` (`delta = +0.0048`, 95% two-sided CI `[+0.0026, +0.0070]`, 1-sided lower bound `+0.0031`, `p_holm = 0.00599` / `0.0024`).
-   - **Pareto frontier nuance (exploratory, [g12ec_exploratory_comparisons.md](reports/tables/g12ec_exploratory_comparisons.md)):**
-     Frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC at
-     `N = 256` and `N = 1,024` (`p_holm = 0.867`), achieves the lowest `|CITL|` at
-     `pool` (`0.0741`), and already beats fixed-schedule `L5` (`+0.0042`, `p_holm =
-     0.0096`), while `L4 Arm S` achieves the highest `pool` AUPRC (`0.8745`), F1
-     (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
+   - **Pareto frontier `L2 -> L3 -> L4` (exploratory, [g12ec_exploratory_comparisons.md](reports/tables/g12ec_exploratory_comparisons.md)):**
+     Frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across
+     `N = 256`, `N = 1,024`, and `N = pool` (`p_holm = 0.098 / 0.867 / 0.867`),
+     achieves the lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats
+     fixed-schedule `L5` (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at
+     `pool` in AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%`
+     (`0.9357`).
 2. **Mechanistic Separation of Label-Policy Shift vs. Signal Shift ([reports/phase1_report.md](reports/phase1_report.md), [reports/phase2_report.md](reports/phase2_report.md), [reports/phase3_report.md](reports/phase3_report.md)):**
    - Objective `wfdb.processing.xqrs` HR (validated on `4,995` `MIMIC-IV-ECG` subjects:
      Spearman `rho = 0.9806`, median AE `0.52 bpm`) proved a ~7 bpm `SB` threshold
@@ -62,12 +69,22 @@ storage validation.
      immediately reversed by 7-parameter `L2 BCTS` (`NB = 0.142`) and maximized by
      `L4 Arm S` (`NB = 0.159`), with demographic subgroup fairness audited across sex
      and age bands (`<50`, `50-69`, `>=70`).
-3. **Track B `wfdb` v7 FLAC `516` Validation ([reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md)):**
-   - **26,799 / 26,799 (100.0%)** bit-exact and mask-exact roundtrips with 100%
+3. **Track B Standalone Storage Validation (`wfdb` v7 FLAC `516`, `MIT-LCP/wfdb-python#1090` merged; [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md)):**
+   - **26,799 / 26,799 (100.0%)** measured bit-exact and mask-exact roundtrips with 100%
      compliant 2-file 12-lead splitting: `PTB-XL` **3.424x** (`4.70 bits/sample`,
-     `p99 read = 5.41 ms`) and `MIMIC-IV-ECG` **4.331x** (`3.71 bits/sample`,
-     `p99 read = 7.42 ms`; full 800,035-record archive projection: `96.51 GB ->
-     22.28 GB`, 95% bootstrap CI `[22.17, 22.39] GB`, `76.91%` savings `[76.80%, 77.02%]`).
+     `2,507.3 -> 732.4 MiB`, `p99 read = 5.41 ms`) and `MIMIC-IV-ECG` (`n = 5,000` unique
+     subjects) **4.331x** (`3.71 bits/sample`, `575.2 -> 132.8 MiB`, `p99 read = 7.42 ms`).
+     Extrapolating from the `5,000` measured unique subjects yields a **projected**
+     archive reduction across all `800,035` `MIMIC-IV-ECG 1.0` records from `96.51 GB`
+     to `22.28 GB` lossless (95% bootstrap CI `[22.17, 22.39] GB`, `76.91%` savings
+     `[76.80%, 77.02%]`, [track_b_mimic_projection_ci.md](reports/tables/track_b_mimic_projection_ci.md)).
+   - **Multi-codec & cold-cache benchmark (`n = 2,000`, [track_b_codec_comparison_summary.md](reports/tables/track_b_codec_comparison_summary.md)):**
+     Legacy 12-bit `wfdb 212` overflows **`40.9%`** of `PTB-XL` records (`59.1%` exact;
+     `0.2%` overflow on `MIMIC`), whereas `wfdb_flac_516` achieves **`100.0%`** bit, mask,
+     and metadata exactness at `1.83x` smaller size than `zstd-3` on `PTB-XL` (`1.51x` on
+     `MIMIC`) with real **cold-cache (`POSIX_FADV_DONTNEED`)** read p50 `4.01 ms` / p99
+     `5.73 to 5.88 ms` (`~2.0 ms` two-file `wfdb` wrapper overhead vs. raw FLAC `1.84 to
+     1.98 ms`).
 
 ## Repository Layout
 
@@ -76,8 +93,8 @@ storage validation.
 - `scripts/`: reproducible CLI runners for Phases 1 to 5, read-only reanalysis, and publication figures
 - `notebooks/`: Phase 0 Colab Gate 0 check notebook (`00_colab_phase0_t4_check.ipynb`; Phases 1 to 5 execute via CLI scripts in `scripts/`)
 - `tests/`: pytest unit, negative, and metadata/codec edge-case suite
-- `reports/`: unified manuscript (`manuscript.md`), phase audit reports, tables (`reports/tables/`), and figures (`reports/figures/`)
-- `docs/`: TRIPOD+AI checklist, Model Cards, Data Availability & Reproduction guide, `wfdb-python#1090` benchmark package, and archived initial roadmap (`docs/archive/PLAN_ptbr.md`)
+- `reports/`: Track A clinical-methodological manuscript (`manuscript.md`), standalone Track B report (`track_b_wfdb_flac_report.md`), phase audit reports, tables (`reports/tables/`), and figures (`reports/figures/`)
+- `docs/`: TRIPOD+AI checklist, Model Cards, Data Availability & Reproduction guide, and standalone `wfdb-python#1090` validation comment package
 
 ## Setup & Verification
 

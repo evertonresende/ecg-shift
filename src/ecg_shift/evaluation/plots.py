@@ -947,8 +947,11 @@ def plot_track_b_codec_comparison(
     w = 0.36
     datasets = [("PTB-XL", "#1f77b4"), ("MIMIC-IV-ECG", "#ff7f0e")]
 
-    fig, axes = plt.subplots(1, 2, figsize=(15.0, 5.0), dpi=200)
+    fig, axes = plt.subplots(1, 2, figsize=(15.4, 5.2), dpi=200)
     # Panel A: Lossless compression ratio
+    w212_idx: int | None = None
+    w212_ptb_exact: float | None = None
+    w212_mim_exact: float | None = None
     for d_idx, (ds, col) in enumerate(datasets):
         sub = codec_summary_df[codec_summary_df["dataset"] == ds].set_index("codec")
         vals = [
@@ -963,22 +966,53 @@ def plot_track_b_codec_comparison(
         bars = axes[0].bar(
             x + offset, vals, width=w * 0.92, color=col, label=ds, alpha=0.9
         )
-        for bar, v, ex in zip(bars, vals, exact_pcts, strict=True):
+        for idx_k, (bar, v, ex) in enumerate(zip(bars, vals, exact_pcts, strict=True)):
+            codec_key = present[idx_k][0]
+            if codec_key == "wfdb_212":
+                w212_idx = idx_k
+                if ds == "PTB-XL":
+                    w212_ptb_exact = ex
+                else:
+                    w212_mim_exact = ex
+            if ex < 100.0:
+                bar.set_hatch("///")
+                bar.set_edgecolor("#7f1d1d")
+                bar.set_linewidth(0.8)
             if np.isfinite(v):
-                tag = f"{v:.2f}x" if ex >= 99.9 else f"{v:.2f}x\n({ex:.0f}% ok)"
                 axes[0].text(
                     bar.get_x() + bar.get_width() / 2.0,
                     v + 0.06,
-                    tag,
+                    f"{v:.2f}x",
                     ha="center",
                     va="bottom",
-                    fontsize=6.8,
+                    fontsize=7.0,
+                    fontweight="bold" if codec_key == "wfdb_flac_516" else "normal",
                 )
+    if w212_idx is not None and w212_ptb_exact is not None and w212_ptb_exact < 99.9:
+        ov_ptb = 100.0 - w212_ptb_exact
+        ov_mim = (100.0 - w212_mim_exact) if w212_mim_exact is not None else 0.0
+        axes[0].annotate(
+            f"12-bit overflow (lossy!)\nPTB-XL: {ov_ptb:.1f}% fail\nMIMIC: {ov_mim:.1f}% fail",
+            xy=(w212_idx - w / 2.0, 1.62),
+            xytext=(w212_idx - 0.15, 2.88),
+            fontsize=7.6,
+            color="#991b1b",
+            fontweight="bold",
+            ha="center",
+            bbox={
+                "boxstyle": "round,pad=0.3",
+                "facecolor": "#fef2f2",
+                "edgecolor": "#dc2626",
+                "linewidth": 0.9,
+            },
+            arrowprops={"arrowstyle": "->", "color": "#dc2626", "lw": 1.1},
+        )
+    axes[0].set_ylim(0.0, 4.85)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels([lbl for _, lbl in present], fontsize=8.0)
     axes[0].set_ylabel("Overall Compression Ratio (higher = smaller)")
     axes[0].set_title("A. Storage Compression Ratio and Exactness", fontweight="bold")
-    axes[0].legend(frameon=True, fontsize=8.5)
+    axes[0].legend(frameon=True, fontsize=8.5, loc="upper left")
     axes[0].grid(True, axis="y", linestyle=":", alpha=0.4)
 
     # Panel B: Warm vs Cold-cache median decode latency on MIMIC-IV-ECG
@@ -996,20 +1030,32 @@ def plot_track_b_codec_comparison(
     axes[1].bar(
         x - w / 2, warm_v, width=w * 0.92, color="#0072b2", label="Warm-cache p50 (ms)"
     )
-    axes[1].bar(
+    cold_bars = axes[1].bar(
         x + w / 2,
         cold_v,
         width=w * 0.92,
         color="#d55e00",
         label="Cold-cache p50 (POSIX_FADV_DONTNEED)",
     )
+    for bar, cv in zip(cold_bars, cold_v, strict=True):
+        if np.isfinite(cv):
+            axes[1].text(
+                bar.get_x() + bar.get_width() / 2.0,
+                cv + 0.06,
+                f"{cv:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=7.0,
+                color="#9a3412",
+            )
+    axes[1].set_ylim(0.0, max(4.65, float(np.nanmax(cold_v)) * 1.18))
     axes[1].set_xticks(x)
     axes[1].set_xticklabels([lbl for _, lbl in present], fontsize=8.0)
     axes[1].set_ylabel("Per-Record Decode Latency (ms)")
     axes[1].set_title(
         "B. Warm vs. Cold-Cache Decode Latency (MIMIC-IV-ECG)", fontweight="bold"
     )
-    axes[1].legend(frameon=True, fontsize=8.2)
+    axes[1].legend(frameon=True, fontsize=8.2, loc="upper left")
     axes[1].grid(True, axis="y", linestyle=":", alpha=0.4)
 
     fig.suptitle(title, fontsize=13, fontweight="bold")
