@@ -1,0 +1,18 @@
+{
+  "completed_utc": "2026-12-29T05:32:57.598832+00:00",
+  "gpu_name": "NVIDIA L4",
+  "wall_seconds": 11761.45,
+  "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
+  "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
+  "verified_checkpoints_sha256": {
+    "xresnet1d101": "c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0",
+    "ecg_jepa_ft": "c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026",
+    "ecg_jepa_ssl": "61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e"
+  },
+  "g12ec_qa_stats": {
+    "n_total": 10344,
+    "n_valid": 10277,
+    "n_failed": 67
+  },
+  "n_replicates_evaluated": 114
+}

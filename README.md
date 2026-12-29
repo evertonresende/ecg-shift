@@ -19,7 +19,7 @@ The repository covers two tracks:
   encode/decode tail latency across all **21,799** `PTB-XL` records and a deterministic
   **5,000-subject** `MIMIC-IV-ECG` subset (`seed=42`).
 
-## Key Empirical Results Completed (Phases 0, 1, 2, and Track B)
+## Key Empirical Results Completed (All Phases: 0, 1, Track B, 2, 3, and Locked Phase 4)
 
 - **Phase 0 Audit ([reports/phase0_audit.md](reports/phase0_audit.md)):**
   Verified `ECG-JEPA` license/provenance (`sehunfromdaegu/ECG_JEPA` MIT, `multiblock_epoch100.pth`
@@ -54,10 +54,6 @@ The repository covers two tracks:
   - Zero-shot `SB` transfer preserves ranking (`AUROC = 0.985` to `0.992`) while
     suffering catastrophic miscalibration (`CITL = +5.44` to `+7.83`, `ECE = 0.32` to
     `0.36`) from the 50 to 60 bpm policy shift.
-  - Label-free `Saerens EM` solves pure prior shift (`STach` `CITL +1.71 -> +0.22`,
-    `ECE 0.0310 -> 0.0045` on `ECG-JEPA FT`) yet fails under concept shift (`SB`),
-    taxonomy overlap (`AF` EM recovers combined `AF + AFL` `21.71%` vs. `21.72%`), and
-    source miscalibration (`XResNet` `1AVB`).
   - Uncovered an upstream SNOMED-CT collapse in `ecg-arrhythmia 1.0.0`
     (`ConditionNames_SNOMED-CT.csv` maps `LFBBB`/LAFB and `LBBBB`/LPFB onto `164909002`
     `LBBB`, causing `34/205` impossible `LBBB + RBBB` co-labels in `Chapman-Shaoxing`
@@ -66,6 +62,31 @@ The repository covers two tracks:
   - Frozen 4-hospital site probe (`n = 4,000`, chance `25%`) identifies hospital origin
     at **`68.3%` accuracy (`0.8917` OvR AUROC)** for `ECG-JEPA (SSL)`, **`66.5%`
     (`0.8824`)** for `ECG-JEPA (FT)`, and **`62.9%` (`0.8471`)** for `XResNet1D101`.
+- **Phase 3 Label-Budgeted Adaptation Ladder ([reports/phase3_report.md](reports/phase3_report.md)):**
+  - Across `176` strict label-accounted runs on `Chapman-Shaoxing` and `Ningbo`: `L2
+    BCTS` (`7` params, `N = 256`) slashes `|CITL|` 4.8x (`2.501 -> 0.523`,
+    `p_holm = 0.016`) and lifts `50 to 60 bpm` `SB` sensitivity 49x (`1.90% -> 92.63%`,
+    resolving `96.04%` of zero-shot `SB` FN).
+  - Source-initialized `L4 Arm S` (`446,982` params, `0.52%` of encoder, `fp32` merge
+    diff `<= 7.63e-06`) beats backbone-direct `Arm B` by `+0.0583` AUROC at `N = 256`,
+    improves masked-class `Ningbo af_or_afl` (`0.9747 -> 0.9892`) with zero `AF` labels,
+    and beats `L5 Full FT` (`0.9920` vs. `0.9908`, `p_holm = 0.034`) with 2.6x lower
+    `|CITL|`.
+- **Phase 4 Locked Single-Pass External Evaluation on `G12EC` ([reports/phase4_g12ec_report.md](reports/phase4_g12ec_report.md)):**
+  - Executed strictly once after Gate 2 cryptographic freeze
+    ([configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json), audit receipt
+    [phase4_g12ec_audit_receipt.json](reports/tables/phase4_g12ec_audit_receipt.json),
+    `10,277 / 10,344` QA-valid records).
+  - **All four pre-registered hypotheses confirmed (`p_holm = 0.014`):** `H1`
+    inductive `L1` (`|CITL| -0.102` EM, `-0.451` AdaBN+EM), `H2` `L2 BCTS` at `N = 256`
+    (`|CITL| 1.866 -> 0.439`, `-1.427`), `H3` `L4 Arm S` vs. `Arm B` (`+0.0719` AUROC
+    at `N = 256`, `+0.0052` at `N = 1,024`), and `H4` `L4 Arm S` (`0.9773` AUROC,
+    `|CITL| = 0.109`, `fp32` merge diff `<= 3.81e-06`) strictly beating BOTH `ECG-JEPA
+    L5 Full FT` (`0.9725`, `+0.0048`, 95% CI `[+0.0028, +0.0068]`, non-inferiority
+    passed) and `XResNet1D101 L5 Full FT` (`0.9726`, `+0.0047`).
+  - Replicated the `SB` `50 to 60 bpm` policy-zone mechanism on US data (`93.57%` of
+    `L0` `SB` FN) and verified robustness across `age >= 18` (`|delta| <= 0.0001`) and
+    `has_rhythm_label == 1` (`n = 2,891`, `L4 Arm S pool = 0.9796`).
 
 ## Repository Layout
 
