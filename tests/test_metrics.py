@@ -265,3 +265,39 @@ def test_phase2_plots_render_png(tmp_path: Path) -> None:
     )
     assert p1.is_file() and p1.stat().st_size > 10_000
     assert p2.is_file() and p2.stat().st_size > 10_000
+
+
+def test_fast_citl_matches_scipy_lbfgsb_across_regimes() -> None:
+    """Safeguarded 1D Newton-Bisection CITL matches L-BFGS-B across shift regimes."""
+    from scipy.optimize import minimize
+    from scipy.special import expit, log_expit
+
+    from ecg_shift.evaluation.metrics import _fit_citl_intercept_fast
+
+    rng = np.random.default_rng(123)
+    for shift in (-8.5, -1.2, 0.0, 2.3, 7.8, 12.5):
+        z = rng.normal(loc=-shift, scale=2.5, size=2000)
+        y = (rng.random(2000) < expit(z + shift)).astype(np.float64)
+        fast_a, ok = _fit_citl_intercept_fast(y, z)
+        assert ok
+
+        def obj(
+            params: np.ndarray, y_arr: np.ndarray = y, z_arr: np.ndarray = z
+        ) -> tuple[float, np.ndarray]:
+            eta = float(params[0]) + z_arr
+            nll = -float(
+                np.mean(y_arr * log_expit(eta) + (1.0 - y_arr) * log_expit(-eta))
+            )
+            grad = np.array([float(np.mean(expit(eta) - y_arr))], dtype=np.float64)
+            return nll, grad
+
+        ref = minimize(
+            obj,
+            x0=np.array([0.0]),
+            method="L-BFGS-B",
+            jac=True,
+            bounds=[(-20.0, 20.0)],
+            options={"ftol": 1e-15, "gtol": 1e-12},
+        )
+        assert abs(fast_a - float(ref.x[0])) < 1e-7
+        assert abs(float(np.mean(expit(fast_a + z))) - float(np.mean(y))) < 1e-10

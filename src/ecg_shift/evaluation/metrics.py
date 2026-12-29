@@ -138,6 +138,37 @@ def _binary_nll_and_grad(
     return nll, np.array([g_alpha, g_beta], dtype=np.float64)
 
 
+def _fit_citl_intercept_fast(y: np.ndarray, z: np.ndarray) -> tuple[float, bool]:
+    """Solve 1D convex CITL (slope=1) on [-20, 20] via safeguarded Newton-Bisection."""
+    y_bar = float(np.mean(y))
+    lo, hi = -20.0, 20.0
+    g_lo = float(np.mean(expit(lo + z))) - y_bar
+    if g_lo >= 0.0:
+        return lo, True
+    g_hi = float(np.mean(expit(hi + z))) - y_bar
+    if g_hi <= 0.0:
+        return hi, True
+
+    alpha = 0.0
+    converged = False
+    for _ in range(40):
+        p = expit(alpha + z)
+        grad = float(np.mean(p)) - y_bar
+        if abs(grad) < 1e-11 or (hi - lo) < 1e-10:
+            converged = True
+            break
+        if grad < 0.0:
+            lo = alpha
+        else:
+            hi = alpha
+        hess = float(np.mean(p * (1.0 - p)))
+        cand = alpha - grad / hess if hess > 1e-12 else 0.5 * (lo + hi)
+        if not (lo < cand < hi):
+            cand = 0.5 * (lo + hi)
+        alpha = cand
+    return float(alpha), converged
+
+
 def compute_van_calster_calibration(
     y_true: np.ndarray,
     logits: np.ndarray,
@@ -156,20 +187,7 @@ def compute_van_calster_calibration(
         )
 
     # 1. Calibration-in-the-large intercept (fixing slope = 1.0).
-    def citl_obj(params: np.ndarray) -> tuple[float, np.ndarray]:
-        eta = float(params[0]) + z
-        nll = -float(np.mean(y * log_expit(eta) + (1.0 - y) * log_expit(-eta)))
-        grad = np.array([float(np.mean(expit(eta) - y))], dtype=np.float64)
-        return nll, grad
-
-    res_citl = minimize(
-        citl_obj,
-        x0=np.array([0.0], dtype=np.float64),
-        method="L-BFGS-B",
-        jac=True,
-        bounds=[(-20.0, 20.0)],
-    )
-    citl_val = float(res_citl.x[0])
+    citl_val, citl_ok = _fit_citl_intercept_fast(y, z)
 
     # 2. Joint logistic recalibration (intercept + slope).
     if float(np.std(z)) < 1e-12:
@@ -194,7 +212,7 @@ def compute_van_calster_calibration(
         citl_intercept=citl_val,
         slope=float(res_joint.x[1]),
         joint_intercept=float(res_joint.x[0]),
-        converged=bool(res_citl.success and res_joint.success),
+        converged=bool(citl_ok and res_joint.success),
     )
 
 
@@ -370,7 +388,9 @@ def _fast_macro_metric(
         elif metric == "macro_ace":
             v = compute_ece_and_ace(yc, pc)[1]
         elif metric == "macro_abs_cal_intercept_citl":
-            v = abs(compute_van_calster_calibration(yc, zc).citl_intercept)
+            zc_clip = np.clip(zc, -_LOGIT_CLIP, _LOGIT_CLIP)
+            citl_v, _ = _fit_citl_intercept_fast(yc, zc_clip)
+            v = abs(citl_v)
         elif metric == "macro_abs_cal_slope_err":
             v = abs(compute_van_calster_calibration(yc, zc).slope - 1.0)
         else:
