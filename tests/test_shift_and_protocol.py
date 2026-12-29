@@ -218,15 +218,15 @@ def test_adaptation_cpu_helpers_and_l2_bcts_ledger() -> None:
 
 
 def test_gate2_protocol_freeze_lock_and_tamper_detection(tmp_path: Path) -> None:
-    """Repository G12EC gate must be locked while DRAFT; frozen gate catches tampering."""
+    """Frozen repo Gate 2 must verify cleanly; DRAFT and tampered gates must fail."""
     repo_root = Path(__file__).resolve().parents[1]
-    # Current repo PROTOCOL.md and configs/frozen_g12ec.yaml are DRAFT -> MUST fail.
-    with pytest.raises(ProtocolFreezeError):
-        verify_g12ec_unlock_gate(
-            protocol_path=repo_root / "PROTOCOL.md",
-            config_path=repo_root / "configs" / "frozen_g12ec.yaml",
-            lockfile_path=repo_root / "configs" / "frozen_g12ec_lock.json",
-        )
+    repo_gate = verify_g12ec_unlock_gate(
+        protocol_path=repo_root / "PROTOCOL.md",
+        config_path=repo_root / "configs" / "frozen_g12ec.yaml",
+        lockfile_path=repo_root / "configs" / "frozen_g12ec_lock.json",
+    )
+    assert len(repo_gate.protocol_sha256) == 64
+    assert repo_gate.config["status"] == "FROZEN"
 
     proto = tmp_path / "PROTOCOL.md"
     cfg = tmp_path / "frozen_g12ec.yaml"
@@ -433,9 +433,21 @@ def test_phase4_config_builder_and_h4_non_inferiority(
     assert evaluate_h4_non_inferiority(-0.011, 0.010) is False
     assert evaluate_h4_non_inferiority(float("nan"), 0.010) is False
 
-    # CLI --check-gate-only must reject DRAFT repo and accept valid frozen temp repo.
+    # CLI --check-gate-only must pass on frozen repo and reject a DRAFT temp repo.
+    phase4_main(["--repo-root", str(repo_root), "--check-gate-only"])
+
+    draft_repo = tmp_path / "draft_repo"
+    (draft_repo / "configs").mkdir(parents=True)
+    (draft_repo / "PROTOCOL.md").write_text(
+        "# Draft\n> **Protocol Status:** `DRAFT`\n", encoding="utf-8"
+    )
+    draft_cfg = json.loads(json.dumps(frozen))
+    draft_cfg["status"] = "DRAFT"
+    (draft_repo / "configs" / "frozen_g12ec.yaml").write_text(
+        json.dumps(draft_cfg), encoding="utf-8"
+    )
     with pytest.raises(ProtocolFreezeError):
-        phase4_main(["--repo-root", str(repo_root), "--check-gate-only"])
+        phase4_main(["--repo-root", str(draft_repo), "--check-gate-only"])
 
     fake_repo = tmp_path / "frozen_repo"
     (fake_repo / "configs").mkdir(parents=True)
