@@ -50,6 +50,25 @@ class PairedBootstrapResult:
 
 
 @dataclass(frozen=True)
+class NonInferiorityBootstrapResult:
+    """Margin-based paired bootstrap non-inferiority result (H0: delta <= -margin)."""
+
+    metric: str
+    value_a: float
+    value_b: float
+    delta: float
+    margin: float
+    ci_low_two_sided_95: float
+    ci_high_two_sided_95: float
+    ci_low_one_sided_95: float
+    p_value_margin: float
+    p_value_zero_two_sided: float
+    passed_one_sided_95: bool
+    passed_two_sided_95: bool
+    n_boot_valid: int
+
+
+@dataclass(frozen=True)
 class SiteProbeResult:
     """Out-of-fold linear site-identification probe over frozen embeddings."""
 
@@ -91,6 +110,11 @@ def compute_ece_and_ace(
         return float("nan"), float("nan")
     if not np.isfinite(y).all() or not np.isfinite(p).all():
         raise ValueError("compute_ece_and_ace received NaN or Inf values")
+    if np.any(p < -1e-6) or np.any(p > 1.0 + 1e-6):
+        raise ValueError(
+            f"compute_ece_and_ace requires probabilities in [0, 1], "
+            f"got range [{float(np.min(p)):.4g}, {float(np.max(p)):.4g}]"
+        )
     p = np.clip(p, 0.0, 1.0)
     n = y.size
 
@@ -139,15 +163,19 @@ def _binary_nll_and_grad(
 
 
 def _fit_citl_intercept_fast(y: np.ndarray, z: np.ndarray) -> tuple[float, bool]:
-    """Solve 1D convex CITL (slope=1) on [-20, 20] via safeguarded Newton-Bisection."""
+    """Solve 1D convex CITL (slope=1) on [-20, 20] via safeguarded Newton-Bisection.
+
+    Boundary saturation at +/-20 returns ``converged=False`` so callers can
+    distinguish extreme logit separation from interior MLE convergence.
+    """
     y_bar = float(np.mean(y))
     lo, hi = -20.0, 20.0
     g_lo = float(np.mean(expit(lo + z))) - y_bar
     if g_lo >= 0.0:
-        return lo, True
+        return lo, False
     g_hi = float(np.mean(expit(hi + z))) - y_bar
     if g_hi <= 0.0:
-        return hi, True
+        return hi, False
 
     alpha = 0.0
     converged = False
@@ -614,6 +642,143 @@ def paired_bootstrap_across_replicates(
     )
 
 
+def paired_bootstrap_non_inferiority(
+    full_record_ids: Sequence[str],
+    full_y_true: np.ndarray,
+    full_mask: np.ndarray | None,
+    replicate_evals: Sequence[tuple[Sequence[str], np.ndarray, np.ndarray]],
+    *,
+    margin: float,
+    metric: str = "macro_auroc",
+    class_names: Sequence[str] = PRIMARY_CLASSES,
+    full_groups: Sequence[str] | None = None,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> NonInferiorityBootstrapResult:
+    """Test H0: (metric_b - metric_a) <= -margin vs H1: delta > -margin.
+
+    Reports both the exact one-sided 95% lower bound (5th percentile, alpha=0.05)
+    and the conservative two-sided 95% lower bound (2.5th percentile, equivalent
+    to one-sided alpha=0.025 per ICH E9), together with the margin-shifted
+    one-sided bootstrap p-value ``(1 + count(delta_b <= -margin)) / (B + 1)``.
+    """
+    if not np.isfinite(margin) or margin <= 0.0:
+        raise ValueError(f"Non-inferiority margin must be finite and > 0, got {margin}")
+    if not replicate_evals:
+        raise ValueError("replicate_evals must be non-empty")
+    if n_boot < 10:
+        raise ValueError(f"n_boot must be >= 10, got {n_boot}")
+
+    n_full = len(full_record_ids)
+    full_y = np.asarray(full_y_true, dtype=np.float64)
+    if full_y.ndim != 2 or full_y.shape[0] != n_full:
+        raise ValueError("full_y_true must match len(full_record_ids)")
+    if full_mask is None:
+        full_vm = np.isfinite(full_y)
+    else:
+        full_vm = np.asarray(full_mask, dtype=bool) & np.isfinite(full_y)
+
+    rid_to_full = {str(r): i for i, r in enumerate(full_record_ids)}
+    if full_groups is not None:
+        if len(full_groups) != n_full:
+            raise ValueError("full_groups length must match full_record_ids")
+        group_keys = [str(g) for g in full_groups]
+    else:
+        group_keys = [str(r) for r in full_record_ids]
+
+    unique_groups = list(dict.fromkeys(group_keys))
+    grp_to_idx = {g: i for i, g in enumerate(unique_groups)}
+    full_grp_idx = np.asarray([grp_to_idx[g] for g in group_keys], dtype=np.int64)
+    n_groups = len(unique_groups)
+
+    rep_data: list[
+        tuple[
+            np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[int, ...]
+        ]
+    ] = []
+    obs_a_list: list[float] = []
+    obs_b_list: list[float] = []
+    for eval_rids, la, lb in replicate_evals:
+        full_pos = np.asarray([rid_to_full[str(r)] for r in eval_rids], dtype=np.int64)
+        yk = full_y[full_pos]
+        vmk = full_vm[full_pos]
+        yk, zak, vmk = _validate_eval_arrays(yk, la, class_names, vmk)
+        _, zbk, _ = _validate_eval_arrays(yk, lb, class_names, vmk)
+        act_k = _active_class_indices(yk, vmk)
+        obs_a_list.append(_fast_macro_metric(yk, zak, vmk, metric, act_k))
+        obs_b_list.append(_fast_macro_metric(yk, zbk, vmk, metric, act_k))
+        rep_data.append((yk, zak, zbk, vmk, full_grp_idx[full_pos], act_k))
+
+    val_a = float(np.mean(obs_a_list))
+    val_b = float(np.mean(obs_b_list))
+    obs_delta = val_b - val_a
+
+    rng = np.random.default_rng(seed)
+    boot_deltas: list[float] = []
+    for _ in range(n_boot):
+        draw_g = rng.integers(0, n_groups, size=n_groups)
+        g_counts = np.bincount(draw_g, minlength=n_groups)
+        rep_deltas_b: list[float] = []
+        valid_b = True
+        for yk, zak, zbk, vmk, grp_k, act_k in rep_data:
+            mults = g_counts[grp_k]
+            if not np.any(mults):
+                valid_b = False
+                break
+            idx_k = np.repeat(np.arange(yk.shape[0], dtype=np.int64), mults)
+            ma = _fast_macro_metric(yk[idx_k], zak[idx_k], vmk[idx_k], metric, act_k)
+            mb = _fast_macro_metric(yk[idx_k], zbk[idx_k], vmk[idx_k], metric, act_k)
+            if not (np.isfinite(ma) and np.isfinite(mb)):
+                valid_b = False
+                break
+            rep_deltas_b.append(mb - ma)
+        if valid_b and rep_deltas_b:
+            boot_deltas.append(float(np.mean(rep_deltas_b)))
+
+    if not boot_deltas:
+        return NonInferiorityBootstrapResult(
+            metric=metric,
+            value_a=val_a,
+            value_b=val_b,
+            delta=obs_delta,
+            margin=float(margin),
+            ci_low_two_sided_95=float("nan"),
+            ci_high_two_sided_95=float("nan"),
+            ci_low_one_sided_95=float("nan"),
+            p_value_margin=float("nan"),
+            p_value_zero_two_sided=float("nan"),
+            passed_one_sided_95=False,
+            passed_two_sided_95=False,
+            n_boot_valid=0,
+        )
+
+    arr = np.asarray(boot_deltas, dtype=np.float64)
+    ci_2p5, ci_5p0, ci_97p5 = np.percentile(arr, [2.5, 5.0, 97.5]).tolist()
+    n_valid = int(arr.size)
+    p_margin = float(1 + np.sum(arr <= -margin)) / float(n_valid + 1)
+    if np.all(arr == 0.0):
+        p_zero = 1.0
+    else:
+        p_le = float(1 + np.sum(arr <= 0.0)) / float(n_valid + 1)
+        p_ge = float(1 + np.sum(arr >= 0.0)) / float(n_valid + 1)
+        p_zero = min(1.0, 2.0 * min(p_le, p_ge))
+    return NonInferiorityBootstrapResult(
+        metric=metric,
+        value_a=val_a,
+        value_b=val_b,
+        delta=obs_delta,
+        margin=float(margin),
+        ci_low_two_sided_95=float(ci_2p5),
+        ci_high_two_sided_95=float(ci_97p5),
+        ci_low_one_sided_95=float(ci_5p0),
+        p_value_margin=float(p_margin),
+        p_value_zero_two_sided=float(p_zero),
+        passed_one_sided_95=bool(ci_5p0 > -margin),
+        passed_two_sided_95=bool(ci_2p5 > -margin),
+        n_boot_valid=n_valid,
+    )
+
+
 def evaluate_site_probe(
     embeddings: np.ndarray,
     site_labels: Sequence[str],
@@ -685,6 +850,7 @@ def evaluate_site_probe(
 
 
 __all__ = [
+    "NonInferiorityBootstrapResult",
     "PairedBootstrapResult",
     "SiteProbeResult",
     "VanCalsterCalibration",
@@ -695,5 +861,6 @@ __all__ = [
     "logit_stable",
     "paired_bootstrap_across_replicates",
     "paired_bootstrap_delta",
+    "paired_bootstrap_non_inferiority",
     "sigmoid_stable",
 ]

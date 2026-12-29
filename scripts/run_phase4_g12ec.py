@@ -766,7 +766,9 @@ def run_g12ec_single_pass(
                     jepa_grad_accum=jepa_grad_accum,
                 )
                 ledger = LabelBudgetLedger(
-                    target_site="G12EC", budget_n=None, allow_locked_g12ec=True
+                    target_site="G12EC",
+                    budget_n=len(draw.adapt_ids),
+                    allow_locked_g12ec=True,
                 )
                 out = adapt_full_finetune(
                     base_m, g12_bundle, draw, ledger, l5_cfg, device=device

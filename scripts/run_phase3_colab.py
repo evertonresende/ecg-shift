@@ -505,7 +505,9 @@ def run_cohort_ladder(
                     batch_size_jepa=batch_size_jepa,
                     grad_accum_jepa=grad_accum_jepa,
                 )
-                ledger = LabelBudgetLedger(target_site=cohort_name, budget_n=None)
+                ledger = LabelBudgetLedger(
+                    target_site=cohort_name, budget_n=len(draw.adapt_ids)
+                )
                 out = adapt_full_finetune(
                     base_m, bundle, draw, ledger, l5_cfg, device=device
                 )

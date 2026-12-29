@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gzip
 import math
+import os
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -71,6 +73,49 @@ class SignalQualityReport:
 
 
 @dataclass(frozen=True)
+class FlacMetadataFidelity:
+    """Header metadata roundtrip verification between source and FLAC records."""
+
+    fs_exact: bool
+    channel_names_exact: bool
+    units_exact: bool
+    adc_gain_exact: bool
+    baseline_exact: bool
+    comments_exact: bool
+
+    @property
+    def all_exact(self) -> bool:
+        return (
+            self.fs_exact
+            and self.channel_names_exact
+            and self.units_exact
+            and self.adc_gain_exact
+            and self.baseline_exact
+            and self.comments_exact
+        )
+
+
+@dataclass(frozen=True)
+class StorageFormatBenchmarkRow:
+    """Single-record comparison entry across WFDB and generic lossless codecs."""
+
+    source_path: str
+    codec: str
+    n_frames: int
+    n_channels: int
+    source_bytes: int
+    encoded_bytes: int
+    compression_ratio: float
+    bits_per_sample: float
+    bit_exact: bool
+    mask_exact: bool
+    metadata_exact: bool
+    write_seconds: float
+    warm_read_seconds: float
+    cold_read_seconds: float
+
+
+@dataclass(frozen=True)
 class FlacRoundtripResult:
     """Validation and throughput summary for a wfdb v7 FLAC format 516 roundtrip."""
 
@@ -90,6 +135,7 @@ class FlacRoundtripResult:
     source_bytes: int
     flac_bytes: int
     compression_ratio: float
+    metadata_exact: bool = True
 
 
 def normalize_lead_name(name: str | None) -> str:
@@ -489,11 +535,87 @@ def _record_disk_bytes(stem: Path, data_files: Sequence[str]) -> int:
     return total
 
 
+def verify_wfdb_metadata_fidelity(
+    original: wfdb.io.record.Record,
+    reloaded: wfdb.io.record.Record,
+) -> FlacMetadataFidelity:
+    """Verify full WFDB header metadata preservation across a storage roundtrip."""
+    orig_ch = original.metadata.channels or ()
+    rt_ch = reloaded.metadata.channels or ()
+    if len(orig_ch) != len(rt_ch):
+        return FlacMetadataFidelity(
+            fs_exact=False,
+            channel_names_exact=False,
+            units_exact=False,
+            adc_gain_exact=False,
+            baseline_exact=False,
+            comments_exact=False,
+        )
+
+    fs_exact = math.isclose(
+        float(original.metadata.fs), float(reloaded.metadata.fs), rel_tol=1e-9
+    )
+    orig_names = tuple(
+        "" if c.logical.name is None else c.logical.name for c in orig_ch
+    )
+    rt_names = tuple("" if c.logical.name is None else c.logical.name for c in rt_ch)
+    orig_units = tuple(
+        "" if c.logical.units is None else c.logical.units.strip() for c in orig_ch
+    )
+    rt_units = tuple(
+        "" if c.logical.units is None else c.logical.units.strip() for c in rt_ch
+    )
+    orig_gains = [float(c.logical.adc_gain or 0.0) for c in orig_ch]
+    rt_gains = [float(c.logical.adc_gain or 0.0) for c in rt_ch]
+    adc_gain_exact = all(
+        math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9)
+        for a, b in zip(orig_gains, rt_gains, strict=True)
+    )
+    orig_base = tuple(int(c.logical.baseline or 0) for c in orig_ch)
+    rt_base = tuple(int(c.logical.baseline or 0) for c in rt_ch)
+    orig_comments = tuple(original.metadata.comments or ())
+    rt_comments = tuple(reloaded.metadata.comments or ())
+    return FlacMetadataFidelity(
+        fs_exact=fs_exact,
+        channel_names_exact=(orig_names == rt_names),
+        units_exact=(orig_units == rt_units),
+        adc_gain_exact=adc_gain_exact,
+        baseline_exact=(orig_base == rt_base),
+        comments_exact=(orig_comments == rt_comments),
+    )
+
+
+def drop_file_page_cache(paths: Sequence[Path]) -> bool:
+    """Advise the OS kernel to evict listed files from page cache for cold reads."""
+    if not hasattr(os, "posix_fadvise") or not hasattr(os, "POSIX_FADV_DONTNEED"):
+        return False
+    ok = True
+    for fp in paths:
+        if not fp.is_file():
+            continue
+        try:
+            fd = os.open(fp, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            except OSError:
+                pass
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+        except OSError:
+            ok = False
+    return ok
+
+
 def roundtrip_flac_516(
     source_path: str | Path,
     output_stem: str | Path,
     *,
     assert_bit_exact: bool = True,
+    assert_metadata_exact: bool = False,
+    require_mv_units: bool = True,
+    target_format: str = "516",
 ) -> FlacRoundtripResult:
     """Re-encode an existing WFDB record to FLAC 516 and verify bit-exact equality."""
     src_stem = Path(source_path)
@@ -516,16 +638,22 @@ def roundtrip_flac_516(
     orig_names = tuple(
         "" if ch.logical.name is None else ch.logical.name for ch in orig_channels
     )
-    orig_units = validate_millivolt_units(
-        [ch.logical.units for ch in orig_channels], orig_names
-    )
+    if require_mv_units:
+        orig_units = validate_millivolt_units(
+            [ch.logical.units for ch in orig_channels], orig_names
+        )
+    else:
+        orig_units = tuple(
+            "" if ch.logical.units is None else ch.logical.units.strip()
+            for ch in orig_channels
+        )
     orig_files = tuple(
         sorted({ch.storage.file_name for ch in orig_channels if ch.storage.file_name})
     )
     source_bytes = _record_disk_bytes(src_stem, orig_files)
 
     t0 = time.perf_counter()
-    wfdb.write_record(dst_stem, original, formats="516")
+    wfdb.write_record(dst_stem, original, formats=target_format)
     write_seconds = time.perf_counter() - t0
 
     t1 = time.perf_counter()
@@ -557,13 +685,20 @@ def roundtrip_flac_516(
     else:
         bit_exact = False
 
+    meta_fidelity = verify_wfdb_metadata_fidelity(original, reloaded)
     if assert_bit_exact and not (bit_exact and mask_exact):
         raise ValueError(
-            f"FLAC 516 roundtrip mismatch for {src_stem}: "
+            f"FLAC {target_format} roundtrip mismatch for {src_stem}: "
             f"bit_exact={bit_exact}, mask_exact={mask_exact}"
         )
-    if any(fmt != "516" for fmt in rt_formats):
-        raise ValueError(f"Expected all channels in format '516', got {rt_formats}")
+    if assert_metadata_exact and not meta_fidelity.all_exact:
+        raise ValueError(
+            f"FLAC {target_format} metadata mismatch for {src_stem}: {meta_fidelity}"
+        )
+    if any(fmt != str(target_format) for fmt in rt_formats):
+        raise ValueError(
+            f"Expected all channels in format {target_format!r}, got {rt_formats}"
+        )
 
     compression_ratio = (
         float(source_bytes) / float(flac_bytes) if flac_bytes > 0 else 0.0
@@ -588,7 +723,262 @@ def roundtrip_flac_516(
         source_bytes=source_bytes,
         flac_bytes=flac_bytes,
         compression_ratio=compression_ratio,
+        metadata_exact=meta_fidelity.all_exact,
     )
+
+
+def benchmark_record_storage_formats(
+    source_path: str | Path,
+    work_dir: str | Path,
+    *,
+    gzip_level: int = 6,
+    zstd_level: int = 3,
+    include_flac_levels: Sequence[float] = (),
+) -> list[StorageFormatBenchmarkRow]:
+    """Compare WFDB format 516 vs format 16, format 212, gzip, zstd, and FLAC levels."""
+    src_stem = Path(source_path)
+    if src_stem.suffix == ".hea":
+        src_stem = src_stem.with_suffix("")
+    out_dir = Path(work_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    original = wfdb.read_record(src_stem, layout="uniform", kind="digital")
+    orig_channels = original.metadata.channels or ()
+    if not orig_channels:
+        raise ValueError(f"WFDB record has no channel metadata: {src_stem}")
+    orig_files = tuple(
+        sorted({ch.storage.file_name for ch in orig_channels if ch.storage.file_name})
+    )
+    source_bytes = _record_disk_bytes(src_stem, orig_files)
+    n_frames = int(original.signals.values.shape[0])
+    n_channels = int(original.signals.values.shape[1])
+    total_samples = max(1, n_frames * n_channels)
+
+    orig_vals = original.signals.values
+    orig_mask = np.ma.getmaskarray(orig_vals)
+    orig_data = np.asarray(
+        orig_vals.data if np.ma.isMaskedArray(orig_vals) else orig_vals
+    )
+
+    def _check_exact(rt_rec: wfdb.io.record.Record) -> tuple[bool, bool, bool]:
+        rv = rt_rec.signals.values
+        rm = np.ma.getmaskarray(rv)
+        m_ok = bool(np.array_equal(orig_mask, rm))
+        if m_ok:
+            rd = np.asarray(rv.data if np.ma.isMaskedArray(rv) else rv)
+            b_ok = bool(
+                orig_data.shape == rd.shape
+                and np.array_equal(orig_data[~orig_mask], rd[~orig_mask])
+            )
+        else:
+            b_ok = False
+        meta_ok = verify_wfdb_metadata_fidelity(original, rt_rec).all_exact
+        return b_ok, m_ok, meta_ok
+
+    def _make_row(
+        codec: str,
+        enc_bytes: int,
+        b_ok: bool,
+        m_ok: bool,
+        meta_ok: bool,
+        w_sec: float,
+        warm_r_sec: float,
+        cold_r_sec: float,
+    ) -> StorageFormatBenchmarkRow:
+        ratio = float(source_bytes) / float(enc_bytes) if enc_bytes > 0 else 0.0
+        bps = 8.0 * float(enc_bytes) / float(total_samples)
+        return StorageFormatBenchmarkRow(
+            source_path=str(src_stem),
+            codec=codec,
+            n_frames=n_frames,
+            n_channels=n_channels,
+            source_bytes=source_bytes,
+            encoded_bytes=enc_bytes,
+            compression_ratio=ratio,
+            bits_per_sample=bps,
+            bit_exact=b_ok,
+            mask_exact=m_ok,
+            metadata_exact=meta_ok,
+            write_seconds=w_sec,
+            warm_read_seconds=warm_r_sec,
+            cold_read_seconds=cold_r_sec,
+        )
+
+    rows: list[StorageFormatBenchmarkRow] = []
+
+    for fmt_name, wfdb_fmt in [
+        ("wfdb_16", "16"),
+        ("wfdb_212", "212"),
+        ("wfdb_flac_516", "516"),
+    ]:
+        dst = out_dir / f"{src_stem.name}_{fmt_name}"
+        t0 = time.perf_counter()
+        try:
+            wfdb.write_record(dst, original, formats=wfdb_fmt)
+            w_sec = time.perf_counter() - t0
+        except (ValueError, OverflowError):
+            rows.append(
+                _make_row(
+                    fmt_name,
+                    0,
+                    False,
+                    False,
+                    False,
+                    float("nan"),
+                    float("nan"),
+                    float("nan"),
+                )
+            )
+            continue
+
+        t_warm = time.perf_counter()
+        rt_warm = wfdb.read_record(dst, layout="uniform", kind="digital")
+        warm_sec = time.perf_counter() - t_warm
+        b_ok, m_ok, meta_ok = _check_exact(rt_warm)
+        rt_files = tuple(
+            sorted(
+                {
+                    ch.storage.file_name
+                    for ch in (rt_warm.metadata.channels or ())
+                    if ch.storage.file_name
+                }
+            )
+        )
+        disk_paths = [dst.with_suffix(".hea")] + [dst.parent / f for f in rt_files]
+        enc_bytes = _record_disk_bytes(dst, rt_files)
+
+        drop_file_page_cache(disk_paths)
+        t_cold = time.perf_counter()
+        _ = wfdb.read_record(dst, layout="uniform", kind="digital")
+        cold_sec = time.perf_counter() - t_cold
+        rows.append(
+            _make_row(
+                fmt_name, enc_bytes, b_ok, m_ok, meta_ok, w_sec, warm_sec, cold_sec
+            )
+        )
+
+    raw_stem = out_dir / f"{src_stem.name}_wfdb_16"
+    hea_bytes = raw_stem.with_suffix(".hea").read_bytes()
+    dat_bytes = raw_stem.with_suffix(".dat").read_bytes()
+    bundle_payload = len(hea_bytes).to_bytes(4, "little") + hea_bytes + dat_bytes
+
+    gz_path = out_dir / f"{src_stem.name}_fmt16.gz"
+    t0 = time.perf_counter()
+    gz_path.write_bytes(gzip.compress(bundle_payload, compresslevel=gzip_level))
+    w_gz = time.perf_counter() - t0
+    t_warm = time.perf_counter()
+    dec_gz = gzip.decompress(gz_path.read_bytes())
+    warm_gz = time.perf_counter() - t_warm
+    drop_file_page_cache([gz_path])
+    t_cold = time.perf_counter()
+    _ = gzip.decompress(gz_path.read_bytes())
+    cold_gz = time.perf_counter() - t_cold
+    gz_ok = dec_gz == bundle_payload
+    rows.append(
+        _make_row(
+            f"wfdb_16_gzip_l{gzip_level}",
+            gz_path.stat().st_size,
+            gz_ok,
+            gz_ok,
+            gz_ok,
+            w_gz,
+            warm_gz,
+            cold_gz,
+        )
+    )
+
+    try:
+        import zstandard as zstd
+
+        zst_path = out_dir / f"{src_stem.name}_fmt16.zst"
+        cctx = zstd.ZstdCompressor(level=zstd_level)
+        dctx = zstd.ZstdDecompressor()
+        t0 = time.perf_counter()
+        zst_path.write_bytes(cctx.compress(bundle_payload))
+        w_zst = time.perf_counter() - t0
+        t_warm = time.perf_counter()
+        dec_zst = dctx.decompress(zst_path.read_bytes())
+        warm_zst = time.perf_counter() - t_warm
+        drop_file_page_cache([zst_path])
+        t_cold = time.perf_counter()
+        _ = dctx.decompress(zst_path.read_bytes())
+        cold_zst = time.perf_counter() - t_cold
+        zst_ok = dec_zst == bundle_payload
+        rows.append(
+            _make_row(
+                f"wfdb_16_zstd_l{zstd_level}",
+                zst_path.stat().st_size,
+                zst_ok,
+                zst_ok,
+                zst_ok,
+                w_zst,
+                warm_zst,
+                cold_zst,
+            )
+        )
+    except ImportError:
+        pass
+
+    if include_flac_levels:
+        import soundfile as sf
+
+        sig_i16 = np.asarray(orig_data, dtype=np.int16)
+        if np.any(orig_mask):
+            sig_i16 = sig_i16.copy()
+            sig_i16[orig_mask] = np.int16(-32768)
+        fs_int = max(1, round(float(original.metadata.fs)))
+        for lvl in include_flac_levels:
+            p0 = out_dir / f"{src_stem.name}_flaclvl_{lvl:.2f}_0.flac"
+            p1 = out_dir / f"{src_stem.name}_flaclvl_{lvl:.2f}_1.flac"
+            t0 = time.perf_counter()
+            sf.write(
+                p0,
+                sig_i16[:, :8],
+                fs_int,
+                format="FLAC",
+                subtype="PCM_16",
+                compression_level=float(lvl),
+            )
+            chunks = [p0]
+            if n_channels > 8:
+                sf.write(
+                    p1,
+                    sig_i16[:, 8:],
+                    fs_int,
+                    format="FLAC",
+                    subtype="PCM_16",
+                    compression_level=float(lvl),
+                )
+                chunks.append(p1)
+            w_sf = time.perf_counter() - t0
+
+            def _read_sf(paths: list[Path] = chunks) -> np.ndarray:
+                parts = [sf.read(p, dtype="int16", always_2d=True)[0] for p in paths]
+                return np.concatenate(parts, axis=1)
+
+            t_warm = time.perf_counter()
+            rt_arr = _read_sf()
+            warm_sf = time.perf_counter() - t_warm
+            drop_file_page_cache(chunks)
+            t_cold = time.perf_counter()
+            _ = _read_sf()
+            cold_sf = time.perf_counter() - t_cold
+            sf_ok = bool(np.array_equal(rt_arr, sig_i16))
+            enc_sz = len(hea_bytes) + sum(p.stat().st_size for p in chunks)
+            rows.append(
+                _make_row(
+                    f"flac_level_{lvl:.2f}",
+                    enc_sz,
+                    sf_ok,
+                    sf_ok,
+                    True,
+                    w_sf,
+                    warm_sf,
+                    cold_sf,
+                )
+            )
+
+    return rows
 
 
 __all__ = [
@@ -596,9 +986,13 @@ __all__ = [
     "EXPECTED_PHYSICAL_UNIT",
     "LEAD_NAME_ALIASES",
     "ECGSignalRecord",
+    "FlacMetadataFidelity",
     "FlacRoundtripResult",
     "SignalQualityReport",
+    "StorageFormatBenchmarkRow",
+    "benchmark_record_storage_formats",
     "check_signal_quality",
+    "drop_file_page_cache",
     "normalize_lead_name",
     "read_ecg_record",
     "reorder_leads",
@@ -607,5 +1001,6 @@ __all__ = [
     "roundtrip_flac_516",
     "to_independent_8_leads",
     "validate_millivolt_units",
+    "verify_wfdb_metadata_fidelity",
     "write_flac_516_signals",
 ]

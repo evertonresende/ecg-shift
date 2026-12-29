@@ -1,0 +1,363 @@
+"""Regression and negative tests for MIT-level statistical, clinical, and I/O upgrades."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import wfdb
+
+from ecg_shift.constants import CANONICAL_12_LEADS, PRIMARY_CLASSES
+from ecg_shift.data import (
+    benchmark_record_storage_formats,
+    roundtrip_flac_516,
+    verify_wfdb_metadata_fidelity,
+)
+from ecg_shift.evaluation import (
+    assign_age_bands,
+    compute_decision_curve,
+    compute_ece_and_ace,
+    compute_multilabel_alert_burden,
+    compute_operating_point_metrics,
+    compute_reliability_bins,
+    compute_subgroup_metrics,
+    compute_van_calster_calibration,
+    paired_bootstrap_non_inferiority,
+    plot_decision_curves,
+    plot_fair_l5_ablation,
+    plot_subgroup_fairness,
+    plot_track_b_codec_comparison,
+    sigmoid_stable,
+)
+from ecg_shift.models import InceptionTime1DConfig
+from ecg_shift.training import (
+    SaerensEMResult,
+    apply_saerens_prior_shift,
+    split_adapt_ids_for_internal_val,
+)
+
+
+def test_citl_boundary_saturation_marks_unconverged_and_ece_rejects_bad_probs() -> None:
+    """CITL at +/-20 boundary must report converged=False; ECE rejects probs outside [0,1]."""
+    y = np.array([1.0, 1.0, 1.0, 0.0], dtype=np.float64)
+    extreme_logits = np.array([-20.0, -20.0, -20.0, -20.0], dtype=np.float64)
+    vc = compute_van_calster_calibration(y, extreme_logits)
+    assert not vc.converged
+
+    with pytest.raises(ValueError, match="probabilities in \\[0, 1\\]"):
+        compute_ece_and_ace(np.array([0.0, 1.0]), np.array([-0.2, 0.5]))
+    with pytest.raises(ValueError, match="probabilities in \\[0, 1\\]"):
+        compute_ece_and_ace(np.array([0.0, 1.0]), np.array([0.2, 1.25]))
+
+
+def test_saerens_em_require_converged_guard() -> None:
+    """apply_saerens_prior_shift raises when require_converged=True and any class fails."""
+    fake = SaerensEMResult(
+        adjusted_logits=np.zeros((4, 2)),
+        estimated_target_priors=np.array([0.1, 0.2]),
+        source_priors=np.array([0.1, 0.2]),
+        delta_logits=np.array([0.0, 0.0]),
+        n_iters=(10, 1000),
+        converged=(True, False),
+    )
+    with pytest.raises(RuntimeError, match="did not converge"):
+        apply_saerens_prior_shift(np.zeros((4, 2)), fake, require_converged=True)
+
+
+def test_paired_bootstrap_non_inferiority_margin_logic() -> None:
+    """Exact margin-based NI test passes when B matches A and fails when B degrades."""
+    rng = np.random.default_rng(7)
+    n = 400
+    c = len(PRIMARY_CLASSES)
+    z = rng.normal(0.0, 1.6, size=(n, c))
+    y = rng.binomial(1, sigmoid_stable(z)).astype(np.float64)
+    rids = [f"r{i:04d}" for i in range(n)]
+
+    z_good = z + rng.normal(0.0, 0.3, size=(n, c))
+    z_near = z + rng.normal(0.0, 0.32, size=(n, c))
+    z_bad = z + rng.normal(0.0, 3.0, size=(n, c))
+
+    res_pass = paired_bootstrap_non_inferiority(
+        rids,
+        y,
+        None,
+        [
+            (rids[:200], z_good[:200], z_near[:200]),
+            (rids[200:], z_good[200:], z_near[200:]),
+        ],
+        margin=0.05,
+        n_boot=200,
+        seed=42,
+    )
+    assert res_pass.passed_one_sided_95
+    assert res_pass.passed_two_sided_95
+    assert res_pass.p_value_margin < 0.05
+    assert res_pass.ci_low_one_sided_95 >= res_pass.ci_low_two_sided_95
+
+    res_fail = paired_bootstrap_non_inferiority(
+        rids,
+        y,
+        None,
+        [(rids[:200], z_good[:200], z_bad[:200])],
+        margin=0.01,
+        n_boot=200,
+        seed=42,
+    )
+    assert not res_fail.passed_one_sided_95
+    assert res_fail.p_value_margin > 0.50
+
+    with pytest.raises(ValueError, match="margin must be finite and > 0"):
+        paired_bootstrap_non_inferiority(
+            rids, y, None, [(rids, z_good, z_near)], margin=0.0
+        )
+
+
+def test_clinical_utility_dca_operating_points_and_subgroups() -> None:
+    """Decision curves, operating points, alert burden, and subgroup audit work cleanly."""
+    rng = np.random.default_rng(11)
+    n = 600
+    c = len(PRIMARY_CLASSES)
+    z_true = rng.normal(-1.2, 1.5, size=(n, c))
+    y = rng.binomial(1, sigmoid_stable(z_true)).astype(np.float64)
+    z_miscal = z_true - 2.5  # strong under-prediction shift
+
+    op_cal = compute_operating_point_metrics(y, z_true)
+    op_bad = compute_operating_point_metrics(y, z_miscal)
+    assert len(op_cal) == c
+    assert float(op_cal["f1_at_p50"].mean()) > float(op_bad["f1_at_p50"].mean())
+
+    dca_cal = compute_decision_curve(y, z_true, thresholds=[0.10, 0.20, 0.30])
+    dca_bad = compute_decision_curve(y, z_miscal, thresholds=[0.10, 0.20, 0.30])
+    assert float(dca_cal["net_benefit_model"].mean()) > float(
+        dca_bad["net_benefit_model"].mean()
+    )
+
+    sex = ["Male"] * 300 + ["Female"] * 300
+    ages = np.concatenate(
+        [rng.uniform(25, 49, 200), rng.uniform(50, 69, 200), rng.uniform(70, 88, 200)]
+    )
+    sg_sex = compute_subgroup_metrics(y, z_true, sex, subgroup_axis="sex")
+    sg_age = compute_subgroup_metrics(
+        y, z_true, assign_age_bands(ages), subgroup_axis="age_band"
+    )
+    assert set(sg_sex["subgroup"]) == {"Male", "Female"}
+    assert set(sg_age["subgroup"]) == {"<50", "50-69", ">=70"}
+
+    burden = compute_multilabel_alert_burden(y, z_true)
+    assert 0.0 <= burden["exact_match_rate"] <= 1.0
+    assert burden["mean_alerts_per_ecg"] >= 0.0
+
+
+def test_inceptiontime1d_config_and_internal_val_split() -> None:
+    """InceptionTime1DConfig validates inputs and internal val split is disjoint."""
+    cfg = InceptionTime1DConfig()
+    assert cfg.in_channels == 8
+    assert cfg.block_out_channels == 256
+    assert cfg.embedding_dim == 512
+
+    with pytest.raises(ValueError, match="positive odd integers"):
+        InceptionTime1DConfig(kernel_sizes=(10, 19, 39))
+    with pytest.raises(ValueError, match="in_channels"):
+        InceptionTime1DConfig(in_channels=3)
+
+    ids = [f"rec_{i:04d}" for i in range(100)]
+    tr, va = split_adapt_ids_for_internal_val(ids, val_fraction=0.15, seed=42)
+    assert len(va) == 15 and len(tr) == 85
+    assert set(tr).isdisjoint(va)
+    assert set(tr) | set(va) == set(ids)
+
+
+def test_wfdb_flac_metadata_fidelity_edge_cases_and_codec_benchmark(
+    tmp_path: Path,
+) -> None:
+    """Verify FLAC metadata fidelity, 16-ch split, 24-bit, corrupt rejection, and codecs."""
+    rng = np.random.default_rng(99)
+    n_frames = 1000
+    # 1. Non-zero baseline, odd ADC gain, comments, and multi-codec comparison (12-lead)
+    sig12 = rng.integers(-3000, 3000, size=(n_frames, 12), dtype=np.int16)
+    src12 = tmp_path / "rec12"
+    wfdb.write_signals(
+        src12,
+        sig12,
+        fs=500,
+        channel_names=list(CANONICAL_12_LEADS),
+        units=["mV"] * 12,
+        formats="16",
+        adc_gain=[333.5] * 12,
+        baseline=[125] * 12,
+        comments=["Age: 64", "Sex: Female", "Dx: 164889003"],
+        kind="digital",
+        missing="none",
+    )
+    rt12 = roundtrip_flac_516(
+        src12,
+        tmp_path / "rec12_flac",
+        assert_bit_exact=True,
+        assert_metadata_exact=True,
+    )
+    assert rt12.bit_exact and rt12.mask_exact and rt12.metadata_exact
+
+    orig = wfdb.read_record(src12, layout="uniform", kind="digital")
+    reloaded = wfdb.read_record(
+        tmp_path / "rec12_flac", layout="uniform", kind="digital"
+    )
+    mf = verify_wfdb_metadata_fidelity(orig, reloaded)
+    assert mf.all_exact
+
+    # Multi-codec benchmark (16, 212, 516, gzip, FLAC levels)
+    bench_rows = benchmark_record_storage_formats(
+        src12, tmp_path / "codec_bench", include_flac_levels=(0.0, 0.5, 1.0)
+    )
+    codecs = {r.codec: r for r in bench_rows}
+    assert (
+        "wfdb_16" in codecs
+        and "wfdb_flac_516" in codecs
+        and "wfdb_16_gzip_l6" in codecs
+    )
+    assert codecs["wfdb_flac_516"].bit_exact and codecs["wfdb_flac_516"].metadata_exact
+    # Format 212 must flag lossy clipping when int16 exceeds [-2048, 2047]
+    assert not codecs["wfdb_212"].bit_exact
+
+    # 2. >12 channels (16 channels -> 2 FLAC files of 8+8)
+    sig16 = rng.integers(-500, 500, size=(n_frames, 16), dtype=np.int16)
+    src16 = tmp_path / "rec16"
+    wfdb.write_signals(
+        src16,
+        sig16,
+        fs=500,
+        channel_names=[f"CH{i}" for i in range(16)],
+        units=["mV"] * 16,
+        formats="16",
+        adc_gain=[1000.0] * 16,
+        baseline=[0] * 16,
+        kind="digital",
+        missing="none",
+    )
+    rt16 = roundtrip_flac_516(
+        src16,
+        tmp_path / "rec16_flac",
+        assert_bit_exact=True,
+        assert_metadata_exact=True,
+    )
+    assert rt16.n_channels == 16 and len(rt16.data_files) == 2
+
+    # 3. 24-bit FLAC format 524 roundtrip
+    sig24 = rng.integers(-500_000, 500_000, size=(n_frames, 4), dtype=np.int32)
+    src24 = tmp_path / "rec24"
+    wfdb.write_signals(
+        src24,
+        sig24,
+        fs=250,
+        channel_names=["I", "II", "V1", "V2"],
+        units=["mV"] * 4,
+        formats="24",
+        adc_gain=[10000.0] * 4,
+        baseline=[0] * 4,
+        kind="digital",
+        missing="none",
+    )
+    rt24 = roundtrip_flac_516(
+        src24,
+        tmp_path / "rec24_flac",
+        assert_bit_exact=True,
+        assert_metadata_exact=True,
+        target_format="524",
+    )
+    assert (
+        rt24.bit_exact and rt24.metadata_exact and rt24.storage_formats == ("524",) * 4
+    )
+
+    # 4. Corrupt / truncated FLAC file must fail explicitly on read
+    corrupt_dat = tmp_path / rt12.data_files[0]
+    corrupt_dat.write_bytes(corrupt_dat.read_bytes()[:48])
+    with pytest.raises((ValueError, RuntimeError, OSError)):
+        wfdb.read_record(tmp_path / "rec12_flac", layout="uniform", kind="digital")
+
+
+def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> None:
+    """Merged-tie bins remove vertical artifacts and all new plots render cleanly."""
+    import pandas as pd
+
+    y_ties = np.array([0.0] * 80 + [1.0] * 20, dtype=np.float64)
+    p_ties = np.array([1e-5] * 60 + [0.2] * 20 + [0.8] * 20, dtype=np.float64)
+    b_raw = compute_reliability_bins(y_ties, p_ties, n_bins=10, merge_ties=False)
+    b_merged = compute_reliability_bins(y_ties, p_ties, n_bins=10, merge_ties=True)
+    assert len(b_merged) < len(b_raw)
+    assert int(b_merged["count"].sum()) == 100
+
+    dca_df = pd.DataFrame(
+        [
+            {
+                "cohort": "G12EC",
+                "method": m,
+                "class": c,
+                "threshold_pt": pt,
+                "net_benefit_model": 0.08 - 0.05 * pt,
+                "net_benefit_treat_all": 0.05 - 0.5 * pt,
+            }
+            for m in ("JEPA L0 (N=0)", "JEPA L2 BCTS (N=256)", "JEPA L4 Arm S (pool)")
+            for c in ("MACRO_6", "SB", "AF")
+            for pt in (0.05, 0.15, 0.30, 0.50)
+        ]
+    )
+    p_dca = plot_decision_curves(dca_df, tmp_path / "dca.png", cohort="G12EC")
+    assert p_dca.is_file() and p_dca.stat().st_size > 10_000
+
+    fair_df = pd.DataFrame(
+        [
+            {
+                "cohort": "G12EC",
+                "method": m,
+                "subgroup_axis": axis,
+                "subgroup": grp,
+                "macro_auroc": 0.96,
+                "macro_abs_citl": 0.20,
+            }
+            for m in ("JEPA L0 (N=0)", "JEPA L4 Arm S (pool)")
+            for axis, grps in [
+                ("sex", ("Male", "Female")),
+                ("age_band", ("<50", "50-69", ">=70")),
+            ]
+            for grp in grps
+        ]
+    )
+    p_fair = plot_subgroup_fairness(fair_df, tmp_path / "fair.png", cohort="G12EC")
+    assert p_fair.is_file() and p_fair.stat().st_size > 10_000
+
+    l5_df = pd.DataFrame(
+        [
+            {
+                "eval_cohort": "Chapman-Shaoxing",
+                "method": m,
+                "macro_auroc_mean": 0.985,
+                "macro_abs_citl_mean": 0.15,
+                "macro_abs_slope_err_mean": 0.12,
+            }
+            for m in (
+                "ecg_jepa_L3_linear",
+                "ecg_jepa_L4_arm_S_fixed",
+                "ecg_jepa_L5_fixed_8ep",
+                "ecg_jepa_L5_fair_es_bcts",
+            )
+        ]
+    )
+    p_l5 = plot_fair_l5_ablation(l5_df, tmp_path / "l5.png")
+    assert p_l5.is_file() and p_l5.stat().st_size > 10_000
+
+    codec_df = pd.DataFrame(
+        [
+            {
+                "dataset": ds,
+                "codec": c,
+                "overall_ratio": 3.5,
+                "bit_mask_exact_pct": 100.0 if c != "wfdb_212" else 72.0,
+                "warm_read_p50_ms": 2.5,
+                "cold_read_p50_ms": 4.2,
+            }
+            for ds in ("PTB-XL", "MIMIC-IV-ECG")
+            for c in ("wfdb_16", "wfdb_212", "wfdb_16_gzip_l6", "wfdb_flac_516")
+        ]
+    )
+    p_cod = plot_track_b_codec_comparison(codec_df, tmp_path / "codecs.png")
+    assert p_cod.is_file() and p_cod.stat().st_size > 10_000

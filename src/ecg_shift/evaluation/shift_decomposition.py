@@ -75,6 +75,8 @@ def compute_reliability_bins(
     *,
     n_bins: int = 10,
     strategy: str = "quantile",
+    merge_ties: bool = False,
+    tie_tol: float = 1e-3,
 ) -> pd.DataFrame:
     """Compute calibration reliability bins with exact 95% Wilson CIs."""
     y = np.asarray(y_true, dtype=np.float64).reshape(-1)
@@ -96,27 +98,15 @@ def compute_reliability_bins(
             columns=["bin", "count", "mean_pred", "obs_rate", "ci_low", "ci_high"]
         )
 
-    rows: list[dict[str, object]] = []
+    raw_bins: list[tuple[int, int, float]] = []
     if strategy == "quantile":
         order = np.argsort(pv, kind="mergesort")
         y_sorted, p_sorted = yv[order], pv[order]
         k = min(n_bins, yv.size)
-        for b_idx, (cy, cp) in enumerate(
-            zip(np.array_split(y_sorted, k), np.array_split(p_sorted, k), strict=True)
+        for cy, cp in zip(
+            np.array_split(y_sorted, k), np.array_split(p_sorted, k), strict=True
         ):
-            cnt = int(cy.size)
-            n_pos = int(np.sum(cy == 1.0))
-            lo, hi = wilson_binomial_ci(n_pos, cnt)
-            rows.append(
-                {
-                    "bin": b_idx,
-                    "count": cnt,
-                    "mean_pred": float(np.mean(cp)),
-                    "obs_rate": n_pos / cnt,
-                    "ci_low": lo,
-                    "ci_high": hi,
-                }
-            )
+            raw_bins.append((int(cy.size), int(np.sum(cy == 1.0)), float(np.sum(cp))))
     else:
         edges = np.linspace(0.0, 1.0, n_bins + 1)
         for b_idx in range(n_bins):
@@ -129,18 +119,34 @@ def compute_reliability_bins(
             cnt = int(np.sum(in_b))
             if cnt == 0:
                 continue
-            n_pos = int(np.sum(yv[in_b] == 1.0))
-            lo, hi = wilson_binomial_ci(n_pos, cnt)
-            rows.append(
-                {
-                    "bin": b_idx,
-                    "count": cnt,
-                    "mean_pred": float(np.mean(pv[in_b])),
-                    "obs_rate": n_pos / cnt,
-                    "ci_low": lo,
-                    "ci_high": hi,
-                }
+            raw_bins.append(
+                (cnt, int(np.sum(yv[in_b] == 1.0)), float(np.sum(pv[in_b])))
             )
+
+    merged: list[tuple[int, int, float]] = []
+    for cnt, n_pos, p_sum in raw_bins:
+        if merge_ties and merged:
+            prev_cnt, prev_pos, prev_psum = merged[-1]
+            prev_mean = prev_psum / prev_cnt
+            cur_mean = p_sum / cnt
+            if abs(cur_mean - prev_mean) < tie_tol:
+                merged[-1] = (prev_cnt + cnt, prev_pos + n_pos, prev_psum + p_sum)
+                continue
+        merged.append((cnt, n_pos, p_sum))
+
+    rows: list[dict[str, object]] = []
+    for b_idx, (cnt, n_pos, p_sum) in enumerate(merged):
+        lo, hi = wilson_binomial_ci(n_pos, cnt)
+        rows.append(
+            {
+                "bin": b_idx,
+                "count": cnt,
+                "mean_pred": p_sum / cnt,
+                "obs_rate": n_pos / cnt,
+                "ci_low": lo,
+                "ci_high": hi,
+            }
+        )
     return pd.DataFrame(rows)
 
 

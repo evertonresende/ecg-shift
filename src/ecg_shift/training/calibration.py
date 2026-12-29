@@ -201,6 +201,8 @@ class SaerensEMResult:
 def apply_saerens_prior_shift(
     logits: np.ndarray,
     em_result: SaerensEMResult,
+    *,
+    require_converged: bool = False,
 ) -> np.ndarray:
     """Inductively apply learned Saerens EM log-odds shift to held-out logits."""
     z = np.asarray(logits, dtype=np.float64)
@@ -211,6 +213,12 @@ def apply_saerens_prior_shift(
         )
     if not np.isfinite(z).all():
         raise ValueError("logits contain NaN or Inf values")
+    if require_converged and not all(em_result.converged):
+        failed = [i for i, ok in enumerate(em_result.converged) if not ok]
+        raise RuntimeError(
+            f"Saerens EM did not converge for class indices {failed}; "
+            "refusing to apply unconverged prior shifts"
+        )
     return z + em_result.delta_logits[None, :]
 
 
@@ -313,6 +321,7 @@ def fit_bcts(
     l2_reg: float = 1e-4,
     ledger: LabelBudgetLedger | None = None,
     record_ids: Sequence[str] | None = None,
+    require_converged: bool = False,
 ) -> BCTSParameters:
     """Fit Bias-Corrected Temperature Scaling (1 shared temperature + C biases).
 
@@ -378,7 +387,29 @@ def fit_bcts(
 
     x0 = np.zeros(1 + n_classes, dtype=np.float64)
     bounds = [(-3.0, 3.0)] + [(-10.0, 10.0)] * n_classes
-    res = minimize(obj, x0=x0, method="L-BFGS-B", jac=True, bounds=bounds)
+    res = minimize(
+        obj,
+        x0=x0,
+        method="L-BFGS-B",
+        jac=True,
+        bounds=bounds,
+        options={"maxiter": 500, "ftol": 1e-12},
+    )
+    if not res.success:
+        res_retry = minimize(
+            obj,
+            x0=np.clip(res.x, [b[0] for b in bounds], [b[1] for b in bounds]),
+            method="TNC",
+            jac=True,
+            bounds=bounds,
+            options={"maxfun": 1000},
+        )
+        if res_retry.success or res_retry.fun < res.fun:
+            res = res_retry
+    if require_converged and not res.success:
+        raise RuntimeError(
+            f"BCTS optimizer failed to converge: {getattr(res, 'message', 'unknown')}"
+        )
 
     temperature = float(np.exp(float(res.x[0])))
     bias_arr = np.where(active_cols, res.x[1:], 0.0)

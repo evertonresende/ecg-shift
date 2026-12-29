@@ -12,7 +12,11 @@ import pandas as pd
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from ecg_shift.evaluation.metrics import sigmoid_stable
+from ecg_shift.evaluation.metrics import (
+    compute_ece_and_ace,
+    compute_van_calster_calibration,
+    sigmoid_stable,
+)
 from ecg_shift.evaluation.shift_decomposition import compute_reliability_bins
 
 SITE_COLORS: dict[str, str] = {
@@ -388,6 +392,34 @@ def plot_phase2_calibration_and_site_probe(
     return out
 
 
+def _ladder_series_style(method: str) -> tuple[str, str, str, str]:
+    """Return unique (color, marker, linestyle, clean_label) without color reuse."""
+    m = method.lower()
+    is_xr = m.startswith("xresnet")
+    is_inc = m.startswith("inception")
+    ls = "--" if is_xr else (":" if is_inc else "-")
+    arch = "XResNet" if is_xr else ("InceptionTime" if is_inc else "JEPA")
+    if "l0" in m:
+        return "#4d4d4d", ("v" if is_xr else "o"), ls, f"{arch} L0"
+    if "adabn_em" in m:
+        return "#e69f00", "^", ls, f"{arch} L1 AdaBN+EM"
+    if "adabn" in m:
+        return "#f0e442", "<", ls, f"{arch} L1 AdaBN"
+    if "l1_em" in m:
+        return "#d55e00", "s", ls, f"{arch} L1 EM"
+    if "l2_bcts" in m:
+        return "#009e73", ("^" if is_xr else "D"), ls, f"{arch} L2 BCTS"
+    if "l3_linear" in m:
+        return "#0072b2", ("P" if is_xr else "o"), ls, f"{arch} L3 Linear"
+    if "arm_b" in m:
+        return "#cc79a7", "X", ls, f"{arch} L4 Arm B"
+    if "arm_s" in m:
+        return "#b2182b", "o", ls, f"{arch} L4 Arm S"
+    if "l5_full_ft" in m:
+        return "#8c510a", ("D" if is_xr else "*"), ls, f"{arch} L5 Full FT"
+    return "#333333", "o", ls, method
+
+
 def plot_reliability_grid(
     y_true: np.ndarray,
     logits_by_rung: Mapping[str, np.ndarray],
@@ -398,21 +430,22 @@ def plot_reliability_grid(
     n_bins: int = 10,
     title: str = "Calibration Reliability Diagrams by Class",
 ) -> Path:
-    """Plot a 2x3 reliability diagram grid comparing rungs with 95% Wilson CIs."""
+    """Plot a 2x3 Van Calster reliability grid with merged-tie bins and density rugs."""
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     y = np.asarray(y_true, dtype=np.float64)
     n_classes = len(class_names)
     ncols = 3
     nrows = int(np.ceil(n_classes / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(14.0, 4.3 * nrows), dpi=180)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(14.5, 4.6 * nrows), dpi=200)
     axes_flat = np.asarray(axes).reshape(-1)
-    palette = ["#d62728", "#ff7f0e", "#1f77b4", "#2ca02c", "#9467bd"]
+    palette = ["#b2182b", "#d55e00", "#009e73", "#0072b2", "#8c510a"]
     legend_added = False
 
+    rung_items = list(logits_by_rung.items())
     for c_idx, cls in enumerate(class_names):
         ax = axes_flat[c_idx]
-        ax.plot([0, 1], [0, 1], color="#444444", linestyle="--", linewidth=1.0)
+        ax.plot([0, 1], [0, 1], color="#333333", linestyle="--", linewidth=1.0)
         vm = (
             np.isfinite(y[:, c_idx])
             if mask is None
@@ -420,16 +453,36 @@ def plot_reliability_grid(
         )
         if not np.any(vm):
             ax.text(0.5, 0.5, "Masked", ha="center", va="center", fontsize=11)
-            ax.set_title(cls)
+            ax.set_title(cls, fontweight="bold")
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
             continue
 
         yc = y[vm, c_idx]
-        for r_idx, (rung_name, logits) in enumerate(logits_by_rung.items()):
-            pc = sigmoid_stable(np.asarray(logits, dtype=np.float64)[vm, c_idx])
+        prev = float(np.mean(yc))
+        badge_lines = [f"prev={100.0 * prev:.1f}% (n={int(yc.size):,})"]
+
+        # Subtle bottom histogram for the final (best adapted) rung
+        _last_name, last_logits = rung_items[-1]
+        last_p = sigmoid_stable(np.asarray(last_logits, dtype=np.float64)[vm, c_idx])
+        ax_hist = ax.twinx()
+        ax_hist.hist(
+            last_p,
+            bins=np.linspace(0.0, 1.0, 21),
+            color="#0072b2",
+            alpha=0.14,
+            edgecolor="none",
+        )
+        ax_hist.set_ylim(0, max(1.0, float(yc.size) * 3.8))
+        ax_hist.set_yticks([])
+        for sp in ("top", "right"):
+            ax_hist.spines[sp].set_visible(False)
+
+        for r_idx, (rung_name, logits) in enumerate(rung_items):
+            zc = np.asarray(logits, dtype=np.float64)[vm, c_idx]
+            pc = sigmoid_stable(zc)
             bins_df = compute_reliability_bins(
-                yc, pc, n_bins=n_bins, strategy="quantile"
+                yc, pc, n_bins=n_bins, strategy="quantile", merge_ties=True
             )
             if bins_df.empty:
                 continue
@@ -446,27 +499,50 @@ def plot_reliability_grid(
                 y_val,
                 yerr=[yerr_lo, yerr_hi],
                 fmt="-o",
-                markersize=3.5,
-                linewidth=1.4,
-                capsize=2.0,
+                markersize=4.0,
+                linewidth=1.5,
+                capsize=2.2,
                 color=palette[r_idx % len(palette)],
                 label=rung_name,
-                alpha=0.88,
+                alpha=0.92,
+                zorder=5 + r_idx,
             )
-        ax.set_title(cls)
+            if r_idx in (0, len(rung_items) - 1):
+                ece_v, _ = compute_ece_and_ace(yc, pc)
+                citl_v = compute_van_calster_calibration(yc, zc).citl_intercept
+                short = rung_name.split()[0]
+                badge_lines.append(f"{short}: ECE={ece_v:.3f}, CITL={citl_v:+.2f}")
+
+        ax.text(
+            0.97,
+            0.05,
+            "\n".join(badge_lines),
+            transform=ax.transAxes,
+            ha="right",
+            va="bottom",
+            fontsize=7.3,
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": "white",
+                "alpha": 0.85,
+                "edgecolor": "#cccccc",
+            },
+            zorder=15,
+        )
+        ax.set_title(cls, fontweight="bold")
         ax.set_xlim(-0.02, 1.02)
         ax.set_ylim(-0.02, 1.02)
         ax.set_xlabel("Predicted Probability")
         ax.set_ylabel("Observed Prevalence")
         ax.grid(True, linestyle=":", alpha=0.35)
         if not legend_added:
-            ax.legend(frameon=True, fontsize=8, loc="upper left")
+            ax.legend(frameon=True, fontsize=7.8, loc="upper left")
             legend_added = True
 
     for extra_ax in axes_flat[n_classes:]:
         extra_ax.axis("off")
 
-    fig.suptitle(title, fontsize=12.5)
+    fig.suptitle(title, fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
@@ -479,7 +555,7 @@ def plot_adaptation_ladder(
     *,
     title: str = "Label-Budgeted Adaptation Ladder (L0 to L5)",
 ) -> Path:
-    """Plot Macro-AUROC and |CITL| calibration error vs. target label budget N."""
+    """Plot 3-panel Macro-AUROC (auto-zoomed), |CITL|, and |Slope - 1| vs. budget N."""
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -487,46 +563,63 @@ def plot_adaptation_ladder(
     budget_pos = {b: i for i, b in enumerate(budget_order)}
     df = ladder_summary_df.copy()
     df["budget_key"] = df["budget"].astype(str)
+    has_slope = "macro_abs_slope_err_mean" in df.columns
 
-    fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.2), dpi=180)
+    ncols = 3 if has_slope else 2
+    fig, axes = plt.subplots(1, ncols, figsize=(5.4 * ncols, 5.2), dpi=200)
+    axes_list = list(np.asarray(axes).reshape(-1))
     series_list = sorted(df["method"].unique().tolist())
-    colors = [
-        "#1f77b4",
-        "#ff7f0e",
-        "#2ca02c",
-        "#d62728",
-        "#9467bd",
-        "#8c564b",
-        "#e377c2",
-        "#17becf",
-    ]
-    markers = ["o", "s", "^", "D", "v", "P", "X"]
-    linestyles = ["-", "--", "-.", ":"]
 
-    for ax, mean_col, std_col, ylabel, panel_title in [
+    panels = [
         (
-            axes[0],
+            axes_list[0],
             "macro_auroc_mean",
             "macro_auroc_sd",
             "Macro-AUROC (mean +/- SD)",
-            "A. Discrimination vs. Target Label Budget",
+            "A. Discrimination (Zoomed Band)",
+            True,
         ),
         (
-            axes[1],
+            axes_list[1],
             "macro_abs_citl_mean",
             "macro_abs_citl_sd",
             "Macro |Calibration Intercept (CITL)|",
-            "B. Calibration Shift vs. Target Label Budget",
+            "B. Calibration Intercept Shift",
+            False,
         ),
-    ]:
-        n_series = max(1, len(series_list))
+    ]
+    if has_slope:
+        panels.append(
+            (
+                axes_list[2],
+                "macro_abs_slope_err_mean",
+                "macro_abs_slope_err_sd",
+                "Macro |Calibration Slope - 1|",
+                "C. Calibration Slope Error",
+                False,
+            )
+        )
+
+    # Smart zoom floor on AUROC so a single low Arm B@256 outlier never crushes 13 series
+    auroc_vals = df["macro_auroc_mean"].dropna().to_numpy(dtype=np.float64)
+    auroc_floor = None
+    if auroc_vals.size >= 4:
+        p15 = float(np.percentile(auroc_vals, 15))
+        if float(np.min(auroc_vals)) < p15 - 0.03:
+            auroc_floor = max(0.0, p15 - 0.015)
+
+    n_series = max(1, len(series_list))
+    for ax, mean_col, std_col, ylabel, panel_title, is_auroc in panels:
+        offscale_notes: list[str] = []
         for s_idx, method in enumerate(series_list):
             sub = df[df["method"] == method].copy()
             sub["x"] = sub["budget_key"].map(budget_pos)
             sub = sub.dropna(subset=["x"]).sort_values("x")
             if sub.empty:
                 continue
-            jitter = (s_idx - (n_series - 1) / 2.0) * 0.025
+            color, marker, ls, clean_lbl = _ladder_series_style(method)
+            is_xr = method.lower().startswith("xresnet")
+            jitter = (s_idx - (n_series - 1) / 2.0) * 0.022
             xs = sub["x"].to_numpy(dtype=np.float64) + jitter
             ys = sub[mean_col].to_numpy(dtype=np.float64)
             es = (
@@ -534,36 +627,393 @@ def plot_adaptation_ladder(
                 if std_col in sub.columns
                 else np.zeros_like(ys)
             )
+            if is_auroc and auroc_floor is not None:
+                for xv, yv in zip(xs, ys, strict=True):
+                    if yv < auroc_floor:
+                        offscale_notes.append(f"{clean_lbl} @ N=256: {yv:.3f}")
+                        ax.annotate(
+                            f"{clean_lbl}\n({yv:.3f})",
+                            xy=(xv, auroc_floor + 0.0005),
+                            xytext=(xv + 0.12, auroc_floor + 0.0055),
+                            fontsize=7.2,
+                            color=color,
+                            fontweight="bold",
+                            arrowprops={"arrowstyle": "->", "color": color, "lw": 1.1},
+                        )
             ax.errorbar(
                 xs,
                 ys,
                 yerr=es,
-                marker=markers[s_idx % len(markers)],
-                linestyle=linestyles[(s_idx // len(colors)) % len(linestyles)],
-                linewidth=1.5,
-                markersize=5,
-                capsize=2.5,
-                color=colors[s_idx % len(colors)],
-                label=method,
+                marker=marker,
+                markerfacecolor=("white" if is_xr else color),
+                markeredgewidth=1.2,
+                linestyle=ls,
+                linewidth=1.6,
+                markersize=5.2,
+                capsize=2.3,
+                color=color,
+                label=clean_lbl,
+                alpha=0.92,
             )
+        if is_auroc and auroc_floor is not None:
+            ax.set_ylim(auroc_floor, min(1.001, float(np.max(auroc_vals)) + 0.006))
         ax.set_xticks(range(len(budget_order)))
         ax.set_xticklabels(["N=0\n(L0/L1)", "N=256", "N=1024", "N=pool"])
+        ax.set_xlabel("Target Label Budget (Categorical Scale)")
         ax.set_ylabel(ylabel)
-        ax.set_title(panel_title)
+        ax.set_title(panel_title, fontweight="bold")
         ax.grid(True, linestyle=":", alpha=0.4)
+
+    handles, labels = axes_list[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.04),
+        ncol=min(5, max(1, len(labels))),
+        frameon=True,
+        fontsize=7.8,
+    )
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    fig.tight_layout(rect=(0.0, 0.14, 1.0, 0.94))
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_decision_curves(
+    dca_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    cohort: str,
+    title: str | None = None,
+) -> Path:
+    """Plot 3-panel Vickers & Elkin Decision Curve Analysis (Macro-6, SB, AF)."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sub = dca_df[dca_df["cohort"] == cohort].copy()
+    focus_methods = [
+        ("JEPA L0 (N=0)", "#4d4d4d", "--"),
+        ("JEPA L1 EM (N=0)", "#d55e00", "-."),
+        ("JEPA L2 BCTS (N=256)", "#009e73", "-"),
+        ("JEPA L3 Lin (pool)", "#0072b2", "-"),
+        ("JEPA L4 Arm S (pool)", "#b2182b", "-"),
+        ("JEPA L5 Full FT (pool)", "#8c510a", ":"),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6), dpi=200)
+    for ax, (cls_key, panel_title) in zip(
+        axes,
+        [
+            ("MACRO_6", "A. Macro 6-Class Mean Net Benefit"),
+            ("SB", "B. Sinus Bradycardia (SB)"),
+            ("AF", "C. Atrial Fibrillation (AF)"),
+        ],
+        strict=True,
+    ):
+        cdf = sub[sub["class"] == cls_key]
+        if cdf.empty:
+            ax.set_visible(False)
+            continue
+        pts = sorted(cdf["threshold_pt"].unique())
+        first_m = cdf[cdf["method"] == cdf["method"].iloc[0]].sort_values(
+            "threshold_pt"
+        )
+        ax.plot(
+            first_m["threshold_pt"],
+            first_m["net_benefit_treat_all"],
+            color="#888888",
+            linestyle=":",
+            linewidth=1.3,
+            label="Treat All",
+        )
+        ax.axhline(
+            0.0, color="#222222", linestyle="-", linewidth=0.9, label="Treat None"
+        )
+        for m_lbl, col, ls in focus_methods:
+            mdf = cdf[cdf["method"] == m_lbl].sort_values("threshold_pt")
+            if mdf.empty:
+                continue
+            ax.plot(
+                mdf["threshold_pt"],
+                mdf["net_benefit_model"],
+                color=col,
+                linestyle=ls,
+                linewidth=1.9,
+                marker="o",
+                markersize=3.2,
+                label=m_lbl,
+            )
+        max_nb = float(cdf["net_benefit_model"].max())
+        ax.set_xlim(min(pts) - 0.01, max(pts) + 0.01)
+        ax.set_ylim(-0.02, max(0.05, max_nb * 1.15))
+        ax.set_xlabel("Clinical Threshold Probability ($p_t$)")
+        ax.set_ylabel("Net Benefit")
+        ax.set_title(panel_title, fontweight="bold")
+        ax.grid(True, linestyle=":", alpha=0.38)
 
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(
         handles,
         labels,
         loc="lower center",
-        bbox_to_anchor=(0.5, -0.02),
-        ncol=min(4, max(1, len(labels))),
+        bbox_to_anchor=(0.5, -0.04),
+        ncol=4,
         frameon=True,
-        fontsize=8,
+        fontsize=8.2,
     )
-    fig.suptitle(title, fontsize=12.5)
-    fig.tight_layout(rect=(0.0, 0.12, 1.0, 0.95))
+    fig.suptitle(
+        title or f"Decision Curve Analysis (Vickers & Elkin Net Benefit): {cohort}",
+        fontsize=13,
+        fontweight="bold",
+    )
+    fig.tight_layout(rect=(0.0, 0.12, 1.0, 0.94))
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_subgroup_fairness(
+    fairness_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    cohort: str,
+    title: str | None = None,
+) -> Path:
+    """Plot Sex and Age-Band Macro-AUROC and |CITL| equity comparison."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sub = fairness_df[fairness_df["cohort"] == cohort].copy()
+    methods = [
+        ("JEPA L0 (N=0)", "#4d4d4d"),
+        ("JEPA L2 BCTS (N=256)", "#009e73"),
+        ("JEPA L3 Lin (pool)", "#0072b2"),
+        ("JEPA L4 Arm S (pool)", "#b2182b"),
+        ("JEPA L5 Full FT (pool)", "#8c510a"),
+    ]
+    fig, axes = plt.subplots(2, 2, figsize=(14.0, 8.2), dpi=200)
+    for row_idx, (axis_key, order, row_label) in enumerate(
+        [
+            ("sex", ["Male", "Female"], "Sex"),
+            ("age_band", ["<50", "50-69", ">=70"], "Age Band (Years)"),
+        ]
+    ):
+        adf = sub[(sub["subgroup_axis"] == axis_key) & (sub["subgroup"].isin(order))]
+        x = np.arange(len(order), dtype=np.float64)
+        w = 0.15
+        for col_idx, (metric_col, ylabel, p_suffix) in enumerate(
+            [
+                ("macro_auroc", "Macro-AUROC", "Discrimination"),
+                ("macro_abs_citl", "Macro |CITL|", "Calibration Shift"),
+            ]
+        ):
+            ax = axes[row_idx, col_idx]
+            for m_idx, (m_lbl, col) in enumerate(methods):
+                mdf = adf[adf["method"] == m_lbl].set_index("subgroup")
+                vals = [
+                    float(mdf.loc[g, metric_col]) if g in mdf.index else np.nan
+                    for g in order
+                ]
+                offset = (m_idx - (len(methods) - 1) / 2.0) * w
+                ax.bar(
+                    x + offset,
+                    vals,
+                    width=w * 0.92,
+                    color=col,
+                    label=m_lbl,
+                    alpha=0.9,
+                )
+            ax.set_xticks(x)
+            ax.set_xticklabels(order)
+            ax.set_xlabel(row_label)
+            ax.set_ylabel(ylabel)
+            if metric_col == "macro_auroc":
+                valid_v = adf[metric_col].dropna()
+                if not valid_v.empty:
+                    ax.set_ylim(max(0.85, float(valid_v.min()) - 0.02), 1.005)
+            ax.set_title(f"{row_label}: {p_suffix}", fontweight="bold")
+            ax.grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.02),
+        ncol=5,
+        frameon=True,
+        fontsize=8.2,
+    )
+    fig.suptitle(
+        title or f"Demographic Subgroup Fairness and Calibration Audit: {cohort}",
+        fontsize=13,
+        fontweight="bold",
+    )
+    fig.tight_layout(rect=(0.0, 0.06, 1.0, 0.95))
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_fair_l5_ablation(
+    summary_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    cohort: str = "Chapman-Shaoxing",
+    title: str | None = None,
+) -> Path:
+    """Plot Fair L5 (85/15 internal ES + LR/WD sweep + BCTS) vs L4 Arm S and L3."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sub = summary_df[summary_df["eval_cohort"] == cohort].copy()
+    order = [
+        ("ecg_jepa_L3_linear", "JEPA L3\nLinear", "#0072b2"),
+        ("ecg_jepa_L4_arm_S_fixed", "JEPA L4\nArm S", "#b2182b"),
+        ("ecg_jepa_L4_arm_S_es_bcts", "JEPA L4\nES+BCTS", "#e41a1c"),
+        ("ecg_jepa_L5_fixed_8ep", "JEPA L5\nFixed 8ep", "#8c510a"),
+        ("ecg_jepa_L5_fair_es", "JEPA L5\nFair ES", "#bf812d"),
+        ("ecg_jepa_L5_fair_es_bcts", "JEPA L5\nES+BCTS", "#dfc27d"),
+        ("xresnet_L5_fair_es_bcts", "XResNet L5\nES+BCTS", "#35978f"),
+    ]
+    sub_idx = sub.set_index("method")
+    present = [(k, lbl, c) for k, lbl, c in order if k in sub_idx.index]
+    x = np.arange(len(present), dtype=np.float64)
+    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.7), dpi=200)
+    for ax, col_name, ylabel, ptitle in [
+        (axes[0], "macro_auroc_mean", "Macro-AUROC", "A. Discrimination"),
+        (axes[1], "macro_abs_citl_mean", "Macro |CITL|", "B. Calibration Intercept"),
+        (
+            axes[2],
+            "macro_abs_slope_err_mean",
+            "Macro |Slope - 1|",
+            "C. Calibration Slope Error",
+        ),
+    ]:
+        vals = [float(sub_idx.loc[k, col_name]) for k, _, _ in present]
+        bars = ax.bar(x, vals, color=[c for _, _, c in present], alpha=0.92, width=0.62)
+        for bar, v in zip(bars, vals, strict=True):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                v,
+                f"{v:.4f}" if "auroc" in col_name else f"{v:.3f}",
+                ha="center",
+                va="bottom",
+                fontsize=7.6,
+            )
+        if "auroc" in col_name:
+            ax.set_ylim(max(0.95, min(vals) - 0.008), min(1.001, max(vals) + 0.005))
+        ax.set_xticks(x)
+        ax.set_xticklabels([lbl for _, lbl, _ in present], fontsize=8.0)
+        ax.set_ylabel(ylabel)
+        ax.set_title(ptitle, fontweight="bold")
+        ax.grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    fig.suptitle(
+        title
+        or f"Budget-Matched Fair L5 Full FT Ablation (Internal 85/15 ES + BCTS): {cohort}",
+        fontsize=13,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_track_b_codec_comparison(
+    codec_summary_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    title: str = "Track B: WFDB FLAC 516 vs. Format 16, 212, gzip, zstd, and FLAC Levels",
+) -> Path:
+    """Plot compression ratio and warm vs. cold-cache decode latency across codecs."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    codec_order = [
+        ("wfdb_16", "WFDB 16\n(raw)"),
+        ("wfdb_212", "WFDB 212\n(12-bit)"),
+        ("wfdb_16_gzip_l6", "16+gzip\n(L6)"),
+        ("wfdb_16_zstd_l3", "16+zstd\n(L3)"),
+        ("wfdb_flac_516", "WFDB 516\n(FLAC)"),
+        ("flac_level_0.00", "FLAC\nlvl 0.0"),
+        ("flac_level_0.50", "FLAC\nlvl 0.5"),
+        ("flac_level_1.00", "FLAC\nlvl 1.0"),
+    ]
+    present = [
+        (k, lbl)
+        for k, lbl in codec_order
+        if k in set(codec_summary_df["codec"].astype(str))
+    ]
+    x = np.arange(len(present), dtype=np.float64)
+    w = 0.36
+    datasets = [("PTB-XL", "#1f77b4"), ("MIMIC-IV-ECG", "#ff7f0e")]
+
+    fig, axes = plt.subplots(1, 2, figsize=(15.0, 5.0), dpi=200)
+    # Panel A: Lossless compression ratio
+    for d_idx, (ds, col) in enumerate(datasets):
+        sub = codec_summary_df[codec_summary_df["dataset"] == ds].set_index("codec")
+        vals = [
+            float(sub.loc[k, "overall_ratio"]) if k in sub.index else np.nan
+            for k, _ in present
+        ]
+        exact_pcts = [
+            float(sub.loc[k, "bit_mask_exact_pct"]) if k in sub.index else 0.0
+            for k, _ in present
+        ]
+        offset = (d_idx - 0.5) * w
+        bars = axes[0].bar(
+            x + offset, vals, width=w * 0.92, color=col, label=ds, alpha=0.9
+        )
+        for bar, v, ex in zip(bars, vals, exact_pcts, strict=True):
+            if np.isfinite(v):
+                tag = f"{v:.2f}x" if ex >= 99.9 else f"{v:.2f}x\n({ex:.0f}% ok)"
+                axes[0].text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    v + 0.06,
+                    tag,
+                    ha="center",
+                    va="bottom",
+                    fontsize=6.8,
+                )
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels([lbl for _, lbl in present], fontsize=8.0)
+    axes[0].set_ylabel("Overall Compression Ratio (higher = smaller)")
+    axes[0].set_title("A. Storage Compression Ratio and Exactness", fontweight="bold")
+    axes[0].legend(frameon=True, fontsize=8.5)
+    axes[0].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    # Panel B: Warm vs Cold-cache median decode latency on MIMIC-IV-ECG
+    mim = codec_summary_df[codec_summary_df["dataset"] == "MIMIC-IV-ECG"].set_index(
+        "codec"
+    )
+    warm_v = [
+        float(mim.loc[k, "warm_read_p50_ms"]) if k in mim.index else np.nan
+        for k, _ in present
+    ]
+    cold_v = [
+        float(mim.loc[k, "cold_read_p50_ms"]) if k in mim.index else np.nan
+        for k, _ in present
+    ]
+    axes[1].bar(
+        x - w / 2, warm_v, width=w * 0.92, color="#0072b2", label="Warm-cache p50 (ms)"
+    )
+    axes[1].bar(
+        x + w / 2,
+        cold_v,
+        width=w * 0.92,
+        color="#d55e00",
+        label="Cold-cache p50 (POSIX_FADV_DONTNEED)",
+    )
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels([lbl for _, lbl in present], fontsize=8.0)
+    axes[1].set_ylabel("Per-Record Decode Latency (ms)")
+    axes[1].set_title(
+        "B. Warm vs. Cold-Cache Decode Latency (MIMIC-IV-ECG)", fontweight="bold"
+    )
+    axes[1].legend(frameon=True, fontsize=8.2)
+    axes[1].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    fig.tight_layout()
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
     return out
@@ -674,11 +1124,15 @@ __all__ = [
     "MODEL_COLORS",
     "SITE_COLORS",
     "plot_adaptation_ladder",
+    "plot_decision_curves",
+    "plot_fair_l5_ablation",
     "plot_flac_benchmark",
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
     "plot_reliability_grid",
     "plot_sb_hr_zone_decomposition",
+    "plot_subgroup_fairness",
+    "plot_track_b_codec_comparison",
     "plot_welch_psd_by_site",
     "plot_xqrs_hr_audit",
 ]

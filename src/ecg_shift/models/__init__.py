@@ -20,6 +20,11 @@ from ecg_shift.models.ecg_jepa import (
     merge_lora_fp32,
     verify_checkpoint_sha256,
 )
+from ecg_shift.models.inceptiontime1d import (
+    InceptionTime1D,
+    InceptionTime1DConfig,
+    build_inceptiontime1d,
+)
 from ecg_shift.models.xresnet1d import (
     SUPPORTED_LEAD_COUNTS,
     XRESNET1D101_BLOCK_COUNTS,
@@ -46,11 +51,14 @@ __all__ = [
     "ECGJEPAEncoder",
     "ECGJEPAEncoderConfig",
     "ECGJEPAForClassification",
+    "InceptionTime1D",
+    "InceptionTime1DConfig",
     "XResNet1D101",
     "XResNet1DConfig",
     "apply_ecg_jepa_lora",
     "build_2d_sincos_pos_embed",
     "build_cropa_attention_mask",
+    "build_inceptiontime1d",
     "build_xresnet1d101",
     "compute_xresnet1d_stage_lengths",
     "expected_encoder_linear_names",

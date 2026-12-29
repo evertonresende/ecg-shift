@@ -9,6 +9,8 @@ REPO_DIR="${ECG_SHIFT_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DRIVE_ROOT="${ECG_SHIFT_DRIVE_ROOT:-/content/drive/MyDrive/ecg-shift}"
 LOCAL_STAGE="${ECG_SHIFT_LOCAL_STAGE:-/content/ecg_shift_stage}"
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
+# Upstream ECG-JEPA author-released checkpoint (sehunfromdaegu/ECG_JEPA, MIT,
+# arXiv:2410.08559v5) verified strictly by pinned SHA-256 below.
 CKPT_FILENAME="multiblock_epoch100.pth"
 GDRIVE_FILE_ID="1gMOT4xjQQg0GZkY1iE6NuDzua4ALw00l"
 GDRIVE_URL="https://drive.google.com/uc?id=${GDRIVE_FILE_ID}"
@@ -59,6 +61,7 @@ if [[ "${HAS_COLAB_STACK}" == "1" ]]; then
     "peft>=0.13" \
     "safetensors>=0.4" \
     "huggingface-hub>=0.25" \
+    "zstandard>=0.22" \
     "gdown>=5.0" \
     "pytest>=8"
   uv pip install --python "${PYTHON_BIN}" --no-deps -e "${REPO_DIR}"
