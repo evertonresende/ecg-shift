@@ -50,8 +50,9 @@ storage validation.
      `N = 256`, `N = 1,024`, and `N = pool` (`p_holm = 0.098 / 0.867 / 0.867`),
      achieves the lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats
      fixed-schedule `L5` (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at
-     `pool` in AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%`
-     (`0.9357`).
+     `pool` in AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156,
+     0.8395]`), and leak-free 5-fold OOF `Sens@Spec=95%` (`0.9364`, 95% CI `[0.9274,
+     0.9450]`, achieved Spec `0.9497`).
    - **Fair `L5` ablation & 3-seed / 3-architecture verification on dev cohorts ([reports/phase5_mit_upgrades_report.md](reports/phase5_mit_upgrades_report.md)):**
      Giving `L5 Full FT` budget-matched `85/15` internal early stopping + 3-config LR/WD
      grid + post-hoc `BCTS` significantly rescues `L5` calibration (`|CITL|` `-0.362` on
@@ -75,12 +76,15 @@ storage validation.
      `AFL`), `1,576` `Ningbo` pediatric limb-only records with flat precordials,
      `G12EC` off-by-one `RECORDS` group files, and `aVF`/`aVL` swap in **5,000 / 5,000
      (100.0%)** `MIMIC-IV-ECG` records.
-   - Exploratory **Decision Curve Analysis** shows zero-shot `JEPA L0` yields lower
-     Net Benefit than Treat-All on `SB` at low thresholds (`p_t = 0.05`: `NB = 0.078`
-     vs. `Treat All = 0.119`), immediately reversed above Treat-All by 7-parameter
-     `L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.160` at `p_t = 0.05`,
-     declining to `0.145` at `p_t = 0.50`), with exploratory demographic subgroup
-     fairness audited across sex and age bands (`<50`, `50-69`, `>=70`).
+   - Exploratory **Decision Curve Analysis** (`B = 1,000` cluster bootstrap 95% CIs)
+     shows zero-shot `JEPA L0` yields strictly lower Net Benefit than Treat-All on `SB`
+     at low thresholds (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat All =
+     0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`), immediately reversed above
+     Treat-All by 7-parameter `L2 BCTS` (`NB = 0.1419` `[0.1335, 0.1503]`) and
+     maximized by `L4 Arm S` (`NB = 0.1597` `[0.1511, 0.1679]` at `p_t = 0.05`,
+     declining to `0.1450` `[0.1361, 0.1532]` at `p_t = 0.50`), with exploratory
+     demographic subgroup fairness (`B = 1,000` 95% CIs) audited across sex and age
+     bands (`<50`, `50-69`, `>=70`).
 3. **Track B Standalone Storage Validation (`wfdb` v7 FLAC `516`, `MIT-LCP/wfdb-python#1090` merged; [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md)):**
    - **26,799 / 26,799 (100.0%)** measured bit-exact and mask-exact roundtrips with 100%
      compliant 2-file 12-lead splitting: `PTB-XL` **3.424x** (`4.70 bits/sample`,

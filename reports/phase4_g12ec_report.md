@@ -143,43 +143,58 @@ metrics: [phase4_g12ec_per_class.md](tables/phase4_g12ec_per_class.md).
 ## 5. Exploratory Clinical Utility and Demographic Fairness Audits (Read-Only on Saved `G12EC` Predictions)
 
 All analyses in this section were computed strictly read-only from the immutable
-single-pass `G12EC` prediction parquets without retraining or threshold selection on
-`G12EC` and are explicitly labeled **exploratory**:
+single-pass `G12EC` prediction parquets without retraining or tuning on `G12EC`, are
+explicitly labeled **exploratory**, and report `B = 1,000` cohort-consistent cluster
+bootstrap 95% CIs plus leak-free 5-fold stratified out-of-fold (OOF) iso-specificity
+and iso-sensitivity evaluation:
 
 1. **Operating-point performance and multi-label alert burden
    ([clinical_operating_points.md](tables/clinical_operating_points.md),
    [clinical_alert_burden.md](tables/clinical_alert_burden.md)):**
    - Despite `0.9674` AUROC, uncalibrated `JEPA L0` achieves only `0.6456` macro-F1
-     and `0.5725` sensitivity at `p >= 0.5` (`XResNet L0`: `0.5863` F1, `0.5295`
-     sensitivity), under-alerting at `0.297` alerts/ECG against `0.491` true
-     labels/ECG (`74.5%` exact-match rate).
-   - `L2 BCTS` (`7` params, `N = 256`) raises `JEPA` F1 to `0.7397` (`+0.094`) and
-     `XResNet` F1 to `0.7432` (`+0.157`), lifting exact-match rate to `81.0%`.
+     (95% CI `[0.6298, 0.6603]`) and `0.5725` sensitivity (`[0.5558, 0.5888]`) at
+     `p >= 0.5` (`XResNet L0`: `0.5863` `[0.5720, 0.6002]` F1, `0.5295` `[0.5141,
+     0.5459]` sensitivity), under-alerting at `0.297` alerts/ECG (`[0.286, 0.307]`)
+     against `0.491` true labels/ECG (`74.52%` `[73.61%, 75.45%]` exact-match rate).
+   - `L2 BCTS` (`7` params, `N = 256`) raises `JEPA` F1 to `0.7397` (`[0.7262,
+     0.7517]`, `+0.094`) and `XResNet` F1 to `0.7432` (`[0.7313, 0.7553]`, `+0.157`),
+     lifting exact-match rate to `81.02%` (`[80.25%, 81.76%]`).
    - `L4 Arm S (pool)` achieves the best overall exploratory operating-point balance:
-     **`0.8281` F1**, **`0.9357` `Sens@Spec=95%`**, and **`88.39%` exact-match rate**
-     (`0.478` alerts/ECG), ahead of `L5 Full FT` (`0.8245` F1, `0.9233`
-     `Sens@Spec=95%`). Note that `Sens@Spec=95%` / `Spec@Sens=90%` select cutoffs
-     in-sample on the evaluation holdout and are reported as exploratory replicate-mean
-     point estimates (optimistic upper bounds without bootstrap CIs).
+     **`0.8281` F1 (`[0.8156, 0.8395]`)**, **`0.9364` 5-fold OOF `Sens@Spec=95%`
+     (`[0.9274, 0.9450]`, achieved Spec `0.9497`)**, and **`88.39%` exact-match rate
+     (`[87.72%, 89.05%]`)** (`0.478` alerts/ECG `[0.465, 0.491]`), ahead of `L3 Lin`
+     (`0.8218` F1 `[0.8091, 0.8331]`, `0.9310` OOF `Sens@Spec=95%` `[0.9216, 0.9398]`)
+     and `L5 Full FT` (`0.8245` F1 `[0.8121, 0.8358]`, `0.9241` OOF `Sens@Spec=95%`
+     `[0.9148, 0.9332]`). OOF cutoffs match in-sample cutoffs within `<= 0.001` across
+     `n = 5,139` holdouts; bootstrap CIs on OOF metrics condition on the 5-fold OOF
+     cutoffs.
 2. **Decision Curve Analysis (Vickers & Elkin Net Benefit, exploratory,
    [clinical_decision_curves.md](tables/clinical_decision_curves.md)):**
    - On `SB` at low clinical decision thresholds (`p_t = 0.05` to `0.10`), uncalibrated
-     `JEPA L0` delivers **lower net benefit (`0.078` at `p_t = 0.05`) than Treat-All
-     (`0.119`)**, illustrating that severe miscalibration degrades clinical utility
-     below default screening even when AUROC is `0.979`.
-   - `L2 BCTS (N = 256)` immediately restores Net Benefit above Treat-All (`NB = 0.142`
-     at `p_t = 0.05`), and `L4 Arm S (pool)` reaches `NB = 0.160` at `p_t = 0.05`,
-     declining monotonically to `0.145` at `p_t = 0.50` while outperforming both
-     Treat-All and Treat-None across the entire `0.05` to `0.50` range.
+     `JEPA L0` delivers **strictly lower net benefit (`0.0777` `[0.0716, 0.0833]` at
+     `p_t = 0.05`) than Treat-All (`0.1189`; gain `-0.0411`, 95% CI `[-0.0475,
+     -0.0350]`; also negative at `p_t = 0.10`, gain `-0.0135` `[-0.0206, -0.0061]`)**,
+     illustrating that severe miscalibration degrades clinical utility below default
+     screening even when AUROC is `0.979`.
+   - `L2 BCTS (N = 256)` immediately restores Net Benefit above Treat-All (`NB =
+     0.1419` `[0.1335, 0.1503]` at `p_t = 0.05`, gain `+0.0231` `[+0.0223, +0.0237]`),
+     and `L4 Arm S (pool)` reaches `NB = 0.1597` `[0.1511, 0.1679]` (gain `+0.0409`
+     `[+0.0401, +0.0417]`) at `p_t = 0.05`, declining monotonically to `0.1450`
+     `[0.1361, 0.1532]` at `p_t = 0.50` while outperforming both Treat-All and
+     Treat-None across the entire `0.05` to `0.50` range.
 3. **Demographic subgroup fairness (`sex` and `age_band`,
    [demographic_subgroup_fairness.md](tables/demographic_subgroup_fairness.md)):**
    - `L4 Arm S (pool)` improves discrimination and slashes `|CITL|` in every sex and
      age stratum while shrinking the `<50` vs. `>=70` AUROC gap by 3.3x (`0.0204` under
-     `L0` -> `0.0061` under `L4 Arm S`), maintaining balanced sex calibration (`Female
-     |CITL| = 0.173`, `Male |CITL| = 0.168`).
-   - Residual `<50` calibration error (`|CITL| = 0.357` vs. `0.183` in `50 to 69`)
-     reflects lower arrhythmia base rates in younger patients and demonstrates why
-     subgroup-level calibration auditing remains mandatory alongside global metrics.
+     `L0` -> `0.0061` under `L4 Arm S`: `<50` `0.9715` `[0.9518, 0.9860]` vs. `>=70`
+     `0.9776` `[0.9719, 0.9823]`), maintaining balanced sex calibration (`Female
+     |CITL| = 0.173` `[0.163, 0.349]`, `Male |CITL| = 0.168` `[0.166, 0.315]`).
+   - Residual `<50` calibration error (`|CITL| = 0.357` `[0.277, 0.616]` vs. `0.183`
+     `[0.167, 0.337]` in `50 to 69`) reflects lower arrhythmia base rates in younger
+     patients and demonstrates why subgroup-level calibration auditing remains
+     mandatory alongside global metrics. Note that nonnegative convex calibration
+     functionals (`|CITL|`, `ECE`) exhibit minor positive finite-sample Jensen shift
+     in percentile bootstrap CIs when per-class errors approach zero.
 
 ![Exploratory Decision Curve Analysis on Locked G12EC](figures/g12ec_decision_curves.png)
 

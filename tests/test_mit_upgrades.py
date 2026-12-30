@@ -16,6 +16,8 @@ from ecg_shift.data import (
 )
 from ecg_shift.evaluation import (
     assign_age_bands,
+    bootstrap_operating_alert_and_dca_cis,
+    bootstrap_subgroup_fairness_cis,
     compute_decision_curve,
     compute_ece_and_ace,
     compute_multilabel_alert_burden,
@@ -23,6 +25,7 @@ from ecg_shift.evaluation import (
     compute_reliability_bins,
     compute_subgroup_metrics,
     compute_van_calster_calibration,
+    generate_cohort_cluster_bootstrap_weights,
     paired_bootstrap_non_inferiority,
     plot_decision_curves,
     plot_fair_l5_ablation,
@@ -30,6 +33,11 @@ from ecg_shift.evaluation import (
     plot_subgroup_fairness,
     plot_track_b_codec_comparison,
     sigmoid_stable,
+)
+from ecg_shift.evaluation.clinical import (
+    _weighted_auroc_presorted,
+    _weighted_citl_intercept,
+    _weighted_ece,
 )
 from ecg_shift.models import InceptionTime1DConfig
 from ecg_shift.training import (
@@ -295,6 +303,8 @@ def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> Non
                 "class": c,
                 "threshold_pt": pt,
                 "net_benefit_model": 0.08 - 0.05 * pt,
+                "net_benefit_ci95_low": 0.075 - 0.05 * pt,
+                "net_benefit_ci95_high": 0.085 - 0.05 * pt,
                 "net_benefit_treat_all": 0.05 - 0.5 * pt,
             }
             for m in ("JEPA L0 (N=0)", "JEPA L2 BCTS (N=256)", "JEPA L4 Arm S (pool)")
@@ -313,7 +323,11 @@ def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> Non
                 "subgroup_axis": axis,
                 "subgroup": grp,
                 "macro_auroc": 0.96,
+                "macro_auroc_ci95_low": 0.95,
+                "macro_auroc_ci95_high": 0.97,
                 "macro_abs_citl": 0.20,
+                "macro_abs_citl_ci95_low": 0.15,
+                "macro_abs_citl_ci95_high": 0.25,
             }
             for m in ("JEPA L0 (N=0)", "JEPA L4 Arm S (pool)")
             for axis, grps in [
@@ -398,3 +412,90 @@ def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> Non
             )
     p_ms = plot_multiseed_3arch_summary(pd.DataFrame(ms_rows), tmp_path / "ms.png")
     assert p_ms.is_file() and p_ms.stat().st_size > 10_000
+
+
+def test_oof_operating_points_and_exact_weighted_bootstrap_cis() -> None:
+    """Verify OOF thresholds, exact weighted math parity, and cohort-consistent CIs."""
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(123)
+    n = 300
+    z_vec = np.round(rng.normal(-0.8, 1.4, size=n), 1)  # deliberate ties
+    p_vec = sigmoid_stable(z_vec)
+    y_vec = rng.binomial(1, p_vec).astype(np.float64)
+    w_int = rng.integers(0, 4, size=n)
+    w_flt = w_int.astype(np.float64)
+
+    # 1. Exact numerical identity vs sklearn / expanded np.repeat (< 1e-8)
+    order = np.argsort(-p_vec, kind="mergesort")
+    p_desc = p_vec[order]
+    y_desc = y_vec[order]
+    distinct = np.flatnonzero(np.diff(p_desc))
+    tail_idx = np.concatenate([distinct, np.array([p_desc.size - 1], dtype=np.int64)])
+    auc_fast = _weighted_auroc_presorted(y_desc, tail_idx, w_flt[order])
+    auc_ref = float(roc_auc_score(y_vec, p_vec, sample_weight=w_flt))
+    assert abs(auc_fast - auc_ref) < 1e-10
+
+    y_exp = np.repeat(y_vec, w_int)
+    z_exp = np.repeat(z_vec, w_int)
+    p_exp = np.repeat(p_vec, w_int)
+    citl_fast = _weighted_citl_intercept(y_vec, np.clip(z_vec, -20.0, 20.0), w_flt)
+    citl_ref = compute_van_calster_calibration(y_exp, z_exp).citl_intercept
+    assert abs(citl_fast - citl_ref) < 1e-7
+
+    bin_idx = np.minimum((p_vec * 15).astype(np.int64), 14)
+    ece_fast = _weighted_ece(y_vec, p_vec, bin_idx, w_flt, n_bins=15)
+    ece_ref, _ = compute_ece_and_ace(y_exp, p_exp, n_bins=15)
+    assert abs(ece_fast - ece_ref) < 1e-10
+
+    # 2. End-to-end OOF operating points + overlapping-replicate bootstrap CIs
+    c = len(PRIMARY_CLASSES)
+    z_mat = rng.normal(-1.0, 1.6, size=(n, c))
+    y_mat = rng.binomial(1, sigmoid_stable(z_mat)).astype(np.float64)
+    m_mat = np.ones((n, c), dtype=bool)
+    rids = [f"rec_{i:04d}" for i in range(n)]
+    pids = [f"pat_{i // 2:04d}" for i in range(n)]
+    sex = ["Male" if i % 2 == 0 else "Female" for i in range(n)]
+
+    op_df = compute_operating_point_metrics(y_mat, z_mat, mask=m_mat)
+    for col in (
+        "sens_at_spec95_oof",
+        "achieved_spec_at_95_oof",
+        "spec_at_sens90_oof",
+        "achieved_sens_at_90_oof",
+    ):
+        assert col in op_df.columns
+        vals = op_df[col].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(vals))
+        assert np.all((vals >= 0.0) & (vals <= 1.0))
+
+    rid_to_grp, g_counts = generate_cohort_cluster_bootstrap_weights(
+        rids, full_groups=pids, n_boot=80, seed=42
+    )
+    rep1 = (rids[:220], y_mat[:220], z_mat[:220], m_mat[:220])
+    rep2 = (rids[80:], y_mat[80:], z_mat[80:], m_mat[80:])
+    b_res = bootstrap_operating_alert_and_dca_cis(
+        [rep1, rep2],
+        rid_to_grp,
+        g_counts,
+        dca_thresholds=(0.10, 0.25),
+    )
+    for k in ("f1_at_p50", "sens_at_spec95_oof", "spec_at_sens90_oof"):
+        lo, hi = b_res["operating"][k]  # type: ignore[index]
+        assert np.isfinite(lo) and np.isfinite(hi) and 0.0 <= lo <= hi <= 1.0
+    for sc in ("MACRO_6", "SB", "AF"):
+        nb_lo, nb_hi, gn_lo, gn_hi = b_res["dca"][(sc, 0.1)]  # type: ignore[index]
+        assert np.isfinite(nb_lo) and np.isfinite(nb_hi) and nb_lo <= nb_hi
+        assert np.isfinite(gn_lo) and np.isfinite(gn_hi) and gn_lo <= gn_hi
+
+    sg_cis = bootstrap_subgroup_fairness_cis(
+        [(*rep1, sex[:220]), (*rep2, sex[80:])],
+        rid_to_grp,
+        g_counts,
+        min_group_size=30,
+    )
+    assert set(sg_cis) == {"Male", "Female"}
+    for grp in ("Male", "Female"):
+        for mk in ("macro_auroc", "macro_abs_citl", "macro_ece"):
+            lo, hi = sg_cis[grp][mk]
+            assert np.isfinite(lo) and np.isfinite(hi) and lo <= hi

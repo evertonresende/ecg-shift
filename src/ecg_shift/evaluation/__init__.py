@@ -2,10 +2,13 @@
 
 from ecg_shift.evaluation.clinical import (
     assign_age_bands,
+    bootstrap_operating_alert_and_dca_cis,
+    bootstrap_subgroup_fairness_cis,
     compute_decision_curve,
     compute_multilabel_alert_burden,
     compute_operating_point_metrics,
     compute_subgroup_metrics,
+    generate_cohort_cluster_bootstrap_weights,
 )
 from ecg_shift.evaluation.diagnostics import (
     DEFAULT_XQRS_LEAD_PRIORITY,
@@ -68,6 +71,8 @@ __all__ = [
     "VanCalsterCalibration",
     "XqrsHeartRateResult",
     "assign_age_bands",
+    "bootstrap_operating_alert_and_dca_cis",
+    "bootstrap_subgroup_fairness_cis",
     "compute_decision_curve",
     "compute_ece_and_ace",
     "compute_multilabel_alert_burden",
@@ -81,6 +86,7 @@ __all__ = [
     "estimate_hr_xqrs",
     "evaluate_site_probe",
     "evaluate_xqrs_vs_mimic_rr",
+    "generate_cohort_cluster_bootstrap_weights",
     "holm_bonferroni_adjust",
     "logit_stable",
     "paired_bootstrap_across_replicates",

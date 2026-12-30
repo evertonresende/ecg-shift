@@ -50,12 +50,16 @@ frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `
 256`, `N = 1,024`, and `N = pool` (`p_holm = 0.098 / 0.867 / 0.867`), achieves the
 lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats fixed-schedule
 `L5` (`+0.0042` AUROC, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in
-AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
-Exploratory Decision Curve Analysis further shows zero-shot `L0` yields lower Net
-Benefit than Treat-All on `SB` at low decision thresholds (`p_t = 0.05`: `NB = 0.078`
-vs. `Treat All = 0.119`), immediately reversed above Treat-All by `L2 BCTS` (`NB =
-0.142`) and maximized by `L4 Arm S` (`NB = 0.160` at `p_t = 0.05`, declining to
-`0.145` at `p_t = 0.50`). Post-lock
+AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156, 0.8395]`), and
+leak-free 5-fold out-of-fold `Sens@Spec=95%` (`0.9364`, 95% CI `[0.9274, 0.9450]`,
+achieved Spec `0.9497`). Exploratory Decision Curve Analysis with `B = 1,000`
+cohort-consistent cluster bootstrap 95% CIs further shows zero-shot `L0` yields
+strictly lower Net Benefit than Treat-All on `SB` at low decision thresholds
+(`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat All = 0.1189`, gain
+`-0.0411` `[-0.0475, -0.0350]`), immediately reversed above Treat-All by `L2 BCTS`
+(`NB = 0.1419` `[0.1335, 0.1503]`) and maximized by `L4 Arm S` (`NB = 0.1597`
+`[0.1511, 0.1679]` at `p_t = 0.05`, declining to `0.1450` `[0.1361, 0.1532]` at
+`p_t = 0.50`). Post-lock
 development-cohort extensions confirm that giving `L5` budget-matched `85/15` early
 stopping + LR/WD grid + post-hoc `BCTS` significantly rescues `L5` calibration
 (`p_holm = 0.012`), yet `L4 Arm S` retains AUROC parity/advantage (`0.9914-0.9941`
@@ -184,8 +188,10 @@ cohort-consistent replicate-averaged paired bootstrap (`B = 1,000` pre-registere
 the strictly separated 6-test primary family (`H1_em`, `H1_adabn`, `H2_bcts`, `H3_256`,
 `H3_1024`, and exact margin-shifted `-0.010` non-inferiority `H4_pool_ni`). Post-hoc
 exploratory evaluations (separate Holm family, Decision Curve Analysis Net Benefit,
-operating points, multi-label alert burden, and sex/age subgroup fairness) were
-computed strictly read-only on the immutable saved prediction parquets.
+5-fold stratified out-of-fold iso-specificity/sensitivity operating points, multi-label
+alert burden, and sex/age subgroup fairness, all with `B = 1,000` cohort-consistent
+cluster bootstrap 95% CIs) were computed strictly read-only on the immutable saved
+prediction parquets.
 
 ---
 
@@ -252,30 +258,49 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
 
 ### 3.4 Clinical Utility, Pareto Frontier, and Demographic Fairness (Exploratory)
 
+All exploratory clinical and fairness tables report `B = 1,000` cohort-consistent
+cluster bootstrap 95% CIs computed strictly read-only on the immutable saved
+prediction parquets, and replace in-sample threshold selection with leak-free 5-fold
+stratified out-of-fold (OOF) iso-specificity/sensitivity evaluation (bootstrap CIs on
+OOF operating points condition on the 5-fold OOF cutoffs):
+
 - **Pareto frontier across budgets (`L2 -> L3 -> L4`):** On `G12EC`, frozen-feature
   `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `N = 256` (`0.9704`
   vs. `0.9686`, `p_holm = 0.098`), `N = 1,024` (`0.9715` vs. `0.9718`, `p_holm =
   0.867`), and `N = pool` (`0.9766` vs. `0.9773`, `p_holm = 0.867`), achieves the
   lowest `pool` `|CITL|` (`0.0741` vs. `0.1087`), and beats fixed-schedule `L5`
   (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC
-  (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`). Note
-  that operating-point `Sens@Spec=95%` / `Spec@Sens=90%` and subgroup metrics are
-  exploratory replicate-averaged point estimates (without bootstrap CIs), and fixed
-  specificity/sensitivity cutoffs selected on the evaluation holdout represent
-  optimistic upper bounds.
+  (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156, 0.8395]` vs. `L3`
+  `0.8218` `[0.8091, 0.8331]`), exact-match rate (`88.39%` `[87.72%, 89.05%]`), and
+  5-fold OOF `Sens@Spec=95%` (`0.9364` `[0.9274, 0.9450]`, achieved Spec `0.9497`,
+  vs. `L0` `0.8910` `[0.8799, 0.9012]` and `L5` `0.9241` `[0.9148, 0.9332]`;
+  [clinical_operating_points.md](tables/clinical_operating_points.md),
+  [clinical_alert_burden.md](tables/clinical_alert_burden.md)). On `n = 5,139`
+  holdouts, 5-fold OOF cutoffs agree with in-sample cutoffs within `<= 0.001`,
+  confirming negligible threshold-selection optimism.
 - **Decision Curve Analysis (Net Benefit, exploratory):** On `G12EC` `SB` at low
-  decision thresholds (`p_t = 0.05` to `0.10`), zero-shot `JEPA L0` yields **lower Net
-  Benefit than Treat-All** (`p_t = 0.05`: `NB = 0.078` vs. `Treat All = 0.119`);
-  `L2 BCTS (N = 256)` immediately restores Net Benefit above Treat-All (`NB = 0.142`),
-  and `L4 Arm S (pool)` achieves `NB = 0.160` at `p_t = 0.05`, declining monotonically
-  to `0.145` at `p_t = 0.50` while outperforming both Treat-All and Treat-None across
-  the full threshold range ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
+  decision thresholds (`p_t = 0.05` to `0.10`), zero-shot `JEPA L0` yields **strictly
+  lower Net Benefit than Treat-All** (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]`
+  vs. `Treat All = 0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`; `p_t = 0.10`: gain
+  `-0.0135` `[-0.0206, -0.0061]`). `L2 BCTS (N = 256)` immediately restores Net
+  Benefit above Treat-All (`p_t = 0.05`: `NB = 0.1419` `[0.1335, 0.1503]`, gain
+  `+0.0231` `[+0.0223, +0.0237]`), and `L4 Arm S (pool)` achieves `NB = 0.1597`
+  `[0.1511, 0.1679]` (gain `+0.0409` `[+0.0401, +0.0417]`) at `p_t = 0.05`, declining
+  monotonically to `0.1450` `[0.1361, 0.1532]` at `p_t = 0.50` while outperforming
+  both Treat-All and Treat-None across the full threshold range
+  ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
 - **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves both discrimination
   and calibration in every sex and age stratum, shrinking the `<50` vs. `>=70` AUROC gap
-  3.3x (`0.0204 -> 0.0061`) while achieving balanced sex calibration (`Female |CITL| =
-  0.173`, `Male |CITL| = 0.168`), though `<50` retains higher residual `|CITL|`
-  (`0.357` vs. `0.183` in `50 to 69`) due to lower younger-adult prevalence
-  ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
+  3.3x (`0.0204` under `L0` -> `0.0061` under `L4 Arm S`: `<50` `0.9715` `[0.9518,
+  0.9860]` vs. `>=70` `0.9776` `[0.9719, 0.9823]`) while achieving balanced sex
+  calibration (`Female |CITL| = 0.173` `[0.163, 0.349]`, `Male |CITL| = 0.168`
+  `[0.166, 0.315]`; `Female AUROC = 0.9825` `[0.9783, 0.9866]`, `Male AUROC = 0.9733`
+  `[0.9678, 0.9782]`), though `<50` retains higher residual `|CITL|` (`0.357` `[0.277,
+  0.616]` vs. `0.183` `[0.167, 0.337]` in `50 to 69`) due to lower younger-adult
+  prevalence ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
+  Because `|CITL|` and `ECE` are nonnegative convex error functionals, percentile
+  bootstrap intervals show minor positive finite-sample Jensen shift whenever per-class
+  calibration errors approach zero.
 
 ### 3.5 Post-Lock Supplementary Extensions on Development Cohorts (Fair `L5` + Multi-Seed 3-Architecture)
 

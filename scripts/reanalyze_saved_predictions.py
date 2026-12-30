@@ -31,10 +31,13 @@ from ecg_shift.cohort.manifests import build_table1_by_site
 from ecg_shift.constants import PRIMARY_CLASSES
 from ecg_shift.evaluation import (
     assign_age_bands,
+    bootstrap_operating_alert_and_dca_cis,
+    bootstrap_subgroup_fairness_cis,
     compute_decision_curve,
     compute_multilabel_alert_burden,
     compute_operating_point_metrics,
     compute_subgroup_metrics,
+    generate_cohort_cluster_bootstrap_weights,
     holm_bonferroni_adjust,
     paired_bootstrap_across_replicates,
     paired_bootstrap_non_inferiority,
@@ -477,9 +480,14 @@ def run_clinical_and_fairness_analyses(
 
     dca_thresholds = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
 
-    # 1. PTB-XL internal test (single split)
+    # 1. PTB-XL internal test (single split, patient-clustered bootstrap B=1000)
     y_ptb, m_ptb = _extract_y_mask(ptb_pred)
-    sex_ptb = [sex_maps["PTB-XL"].get(str(r), "Unknown") for r in ptb_pred["record_id"]]
+    ptb_rids = ptb_pred["record_id"].astype(str).tolist()
+    ptb_pids = ptb_pred["patient_id"].astype(str).tolist()
+    ptb_rid_to_grp, ptb_g_counts = generate_cohort_cluster_bootstrap_weights(
+        ptb_rids, full_groups=ptb_pids, n_boot=1000, seed=42
+    )
+    sex_ptb = [sex_maps["PTB-XL"].get(r, "Unknown") for r in ptb_rids]
     age_ptb = assign_age_bands(ptb_pred["age_years"].to_numpy(dtype=np.float64))
     for pref, label in [
         ("ecg_jepa_ft_L0", "JEPA FT (PTB-XL L0)"),
@@ -488,6 +496,13 @@ def run_clinical_and_fairness_analyses(
     ]:
         z = _extract_logits(ptb_pred, pref)
         op_df = compute_operating_point_metrics(y_ptb, z, mask=m_ptb)
+        b_res = bootstrap_operating_alert_and_dca_cis(
+            [(ptb_rids, y_ptb, z, m_ptb)],
+            ptb_rid_to_grp,
+            ptb_g_counts,
+            dca_thresholds=dca_thresholds,
+        )
+        op_cis = b_res["operating"]  # type: ignore[assignment]
         op_rows.append(
             {
                 "cohort": "PTB-XL (test)",
@@ -503,39 +518,79 @@ def run_clinical_and_fairness_analyses(
                         "f1_at_p50",
                         "alert_rate_at_p50",
                         "sens_at_spec95",
-                        "ppv_at_spec95",
+                        "sens_at_spec95_oof",
+                        "achieved_spec_at_95_oof",
+                        "ppv_at_spec95_oof",
                         "spec_at_sens90",
+                        "spec_at_sens90_oof",
+                        "achieved_sens_at_90_oof",
                     ]
                 },
+                "f1_ci95_low": round(op_cis["f1_at_p50"][0], 4),
+                "f1_ci95_high": round(op_cis["f1_at_p50"][1], 4),
+                "sens_at_p50_ci95_low": round(op_cis["sensitivity_at_p50"][0], 4),
+                "sens_at_p50_ci95_high": round(op_cis["sensitivity_at_p50"][1], 4),
+                "sens_at_spec95_oof_ci95_low": round(
+                    op_cis["sens_at_spec95_oof"][0], 4
+                ),
+                "sens_at_spec95_oof_ci95_high": round(
+                    op_cis["sens_at_spec95_oof"][1], 4
+                ),
+                "spec_at_sens90_oof_ci95_low": round(
+                    op_cis["spec_at_sens90_oof"][0], 4
+                ),
+                "spec_at_sens90_oof_ci95_high": round(
+                    op_cis["spec_at_sens90_oof"][1], 4
+                ),
             }
         )
         for axis_name, grp_vals in [("sex", sex_ptb), ("age_band", age_ptb)]:
             sg = compute_subgroup_metrics(
                 y_ptb, z, grp_vals, subgroup_axis=axis_name, mask=m_ptb
             )
+            sg_cis = bootstrap_subgroup_fairness_cis(
+                [(ptb_rids, y_ptb, z, m_ptb, grp_vals)],
+                ptb_rid_to_grp,
+                ptb_g_counts,
+            )
             for _, srow in sg.iterrows():
+                g_key = str(srow["subgroup"])
+                c_map = sg_cis.get(g_key, {})
+                auc_ci = c_map.get("macro_auroc", (float("nan"), float("nan")))
+                citl_ci = c_map.get("macro_abs_citl", (float("nan"), float("nan")))
+                ece_ci = c_map.get("macro_ece", (float("nan"), float("nan")))
                 fair_rows.append(
                     {
                         "cohort": "PTB-XL (test)",
                         "method": label,
                         "subgroup_axis": axis_name,
-                        "subgroup": srow["subgroup"],
+                        "subgroup": g_key,
                         "n_records_mean": float(srow["n_records"]),
                         "macro_auroc": round(float(srow["macro_auroc"]), 4),
+                        "macro_auroc_ci95_low": round(auc_ci[0], 4),
+                        "macro_auroc_ci95_high": round(auc_ci[1], 4),
                         "macro_auprc": round(float(srow["macro_auprc"]), 4),
                         "macro_ece": round(float(srow["macro_ece"]), 4),
+                        "macro_ece_ci95_low": round(ece_ci[0], 4),
+                        "macro_ece_ci95_high": round(ece_ci[1], 4),
                         "macro_abs_citl": round(
                             float(srow["macro_abs_cal_intercept_citl"]), 4
                         ),
+                        "macro_abs_citl_ci95_low": round(citl_ci[0], 4),
+                        "macro_abs_citl_ci95_high": round(citl_ci[1], 4),
                         "macro_abs_slope_err": round(
                             float(srow["macro_abs_cal_slope_err"]), 4
                         ),
                     }
                 )
 
-    # 2. Chapman-Shaoxing and locked G12EC (replicate-averaged)
+    # 2. Chapman-Shaoxing and locked G12EC (cohort-consistent cluster bootstrap B=1000)
     for cohort_name, reps in [("Chapman-Shaoxing", chap_reps), ("G12EC", g12_reps)]:
         smap = sex_maps[cohort_name]
+        full_rids, full_pids, _, _ = _build_full_cohort_arrays(reps)
+        rid_to_grp, g_counts = generate_cohort_cluster_bootstrap_weights(
+            full_rids, full_groups=full_pids, n_boot=1000, seed=42
+        )
         for pref, label in target_methods:
             col_check = f"{pref}_logit_AF"
             active_reps = [r for r in sorted(reps) if col_check in reps[r].columns]
@@ -546,9 +601,29 @@ def run_clinical_and_fairness_analyses(
             rep_dcas: list[pd.DataFrame] = []
             rep_burdens: list[dict[str, float]] = []
             rep_fair: list[pd.DataFrame] = []
+            rep_boot_items: list[
+                tuple[list[str], np.ndarray, np.ndarray, np.ndarray]
+            ] = []
+            rep_sex_items: list[
+                tuple[list[str], np.ndarray, np.ndarray, np.ndarray, list[str]]
+            ] = []
+            rep_age_items: list[
+                tuple[list[str], np.ndarray, np.ndarray, np.ndarray, list[str]]
+            ] = []
+            compute_fair = pref in {
+                "ecg_jepa_L0_b0",
+                "ecg_jepa_L2_bcts_b256",
+                "ecg_jepa_L3_linear_bpool",
+                "ecg_jepa_L4_arm_S_b1024",
+                "ecg_jepa_L4_arm_S_bpool",
+                "ecg_jepa_L5_full_ft_bpool",
+                "xresnet_L0_b0",
+                "xresnet_L5_full_ft_bpool",
+            }
 
             for rep in active_reps:
                 df = reps[rep]
+                rids = df["record_id"].astype(str).tolist()
                 y, m = _extract_y_mask(df)
                 z = _extract_logits(df, pref)
                 rep_ops.append(compute_operating_point_metrics(y, z, mask=m))
@@ -556,27 +631,30 @@ def run_clinical_and_fairness_analyses(
                     compute_decision_curve(y, z, mask=m, thresholds=dca_thresholds)
                 )
                 rep_burdens.append(compute_multilabel_alert_burden(y, z, mask=m))
+                rep_boot_items.append((rids, y, z, m))
 
-                # Subgroup fairness on key clinical methods
-                if pref in {
-                    "ecg_jepa_L0_b0",
-                    "ecg_jepa_L2_bcts_b256",
-                    "ecg_jepa_L3_linear_bpool",
-                    "ecg_jepa_L4_arm_S_b1024",
-                    "ecg_jepa_L4_arm_S_bpool",
-                    "ecg_jepa_L5_full_ft_bpool",
-                    "xresnet_L0_b0",
-                    "xresnet_L5_full_ft_bpool",
-                }:
-                    sex_vals = [smap.get(str(r), "Unknown") for r in df["record_id"]]
+                if compute_fair:
+                    sex_vals = [smap.get(r, "Unknown") for r in rids]
                     age_vals = assign_age_bands(
                         df["age_years"].to_numpy(dtype=np.float64)
                     )
+                    rep_sex_items.append((rids, y, z, m, sex_vals))
+                    rep_age_items.append((rids, y, z, m, age_vals))
                     for axis_name, gvals in [("sex", sex_vals), ("age_band", age_vals)]:
                         sg = compute_subgroup_metrics(
                             y, z, gvals, subgroup_axis=axis_name, mask=m
                         )
                         rep_fair.append(sg)
+
+            b_res = bootstrap_operating_alert_and_dca_cis(
+                rep_boot_items,
+                rid_to_grp,
+                g_counts,
+                dca_thresholds=dca_thresholds,
+            )
+            op_cis = b_res["operating"]  # type: ignore[assignment]
+            alert_cis = b_res["alert"]  # type: ignore[assignment]
+            dca_cis = b_res["dca"]  # type: ignore[assignment]
 
             op_cat = pd.concat(rep_ops, ignore_index=True)
             op_rows.append(
@@ -594,10 +672,30 @@ def run_clinical_and_fairness_analyses(
                             "f1_at_p50",
                             "alert_rate_at_p50",
                             "sens_at_spec95",
-                            "ppv_at_spec95",
+                            "sens_at_spec95_oof",
+                            "achieved_spec_at_95_oof",
+                            "ppv_at_spec95_oof",
                             "spec_at_sens90",
+                            "spec_at_sens90_oof",
+                            "achieved_sens_at_90_oof",
                         ]
                     },
+                    "f1_ci95_low": round(op_cis["f1_at_p50"][0], 4),
+                    "f1_ci95_high": round(op_cis["f1_at_p50"][1], 4),
+                    "sens_at_p50_ci95_low": round(op_cis["sensitivity_at_p50"][0], 4),
+                    "sens_at_p50_ci95_high": round(op_cis["sensitivity_at_p50"][1], 4),
+                    "sens_at_spec95_oof_ci95_low": round(
+                        op_cis["sens_at_spec95_oof"][0], 4
+                    ),
+                    "sens_at_spec95_oof_ci95_high": round(
+                        op_cis["sens_at_spec95_oof"][1], 4
+                    ),
+                    "spec_at_sens90_oof_ci95_low": round(
+                        op_cis["spec_at_sens90_oof"][0], 4
+                    ),
+                    "spec_at_sens90_oof_ci95_high": round(
+                        op_cis["spec_at_sens90_oof"][1], 4
+                    ),
                 }
             )
 
@@ -612,25 +710,30 @@ def run_clinical_and_fairness_analyses(
                 ]
             ].mean()
             for _, drow in dca_macro.iterrows():
+                pt_r = round(float(drow["threshold_pt"]), 3)
+                nb_lo, nb_hi, gn_lo, gn_hi = dca_cis[("MACRO_6", pt_r)]
                 dca_rows.append(
                     {
                         "cohort": cohort_name,
                         "method": label,
                         "class": "MACRO_6",
-                        "threshold_pt": round(float(drow["threshold_pt"]), 3),
+                        "threshold_pt": pt_r,
                         "net_benefit_model": round(float(drow["net_benefit_model"]), 5),
+                        "net_benefit_ci95_low": round(nb_lo, 5),
+                        "net_benefit_ci95_high": round(nb_hi, 5),
                         "net_benefit_treat_all": round(
                             float(drow["net_benefit_treat_all"]), 5
                         ),
                         "net_benefit_gain_over_default": round(
                             float(drow["net_benefit_gain_over_default"]), 5
                         ),
+                        "nb_gain_ci95_low": round(gn_lo, 5),
+                        "nb_gain_ci95_high": round(gn_hi, 5),
                         "net_interventions_avoided_per_100": round(
                             float(drow["net_interventions_avoided_per_100"]), 2
                         ),
                     }
                 )
-            # Also retain SB and AF specific DCA curves for detailed clinical panels
             for focus_cls in ("SB", "AF"):
                 dca_c = (
                     dca_cat[dca_cat["class"] == focus_cls]
@@ -645,21 +748,27 @@ def run_clinical_and_fairness_analyses(
                     .mean()
                 )
                 for _, drow in dca_c.iterrows():
+                    pt_r = round(float(drow["threshold_pt"]), 3)
+                    nb_lo, nb_hi, gn_lo, gn_hi = dca_cis[(focus_cls, pt_r)]
                     dca_rows.append(
                         {
                             "cohort": cohort_name,
                             "method": label,
                             "class": focus_cls,
-                            "threshold_pt": round(float(drow["threshold_pt"]), 3),
+                            "threshold_pt": pt_r,
                             "net_benefit_model": round(
                                 float(drow["net_benefit_model"]), 5
                             ),
+                            "net_benefit_ci95_low": round(nb_lo, 5),
+                            "net_benefit_ci95_high": round(nb_hi, 5),
                             "net_benefit_treat_all": round(
                                 float(drow["net_benefit_treat_all"]), 5
                             ),
                             "net_benefit_gain_over_default": round(
                                 float(drow["net_benefit_gain_over_default"]), 5
                             ),
+                            "nb_gain_ci95_low": round(gn_lo, 5),
+                            "nb_gain_ci95_high": round(gn_hi, 5),
                             "net_interventions_avoided_per_100": round(
                                 float(drow["net_interventions_avoided_per_100"]), 2
                             ),
@@ -673,10 +782,31 @@ def run_clinical_and_fairness_analyses(
                     "method": label,
                     "n_replicates": len(active_reps),
                     **{k: round(float(bdf[k].mean()), 4) for k in bdf.columns},
+                    "alerts_per_ecg_ci95_low": round(
+                        alert_cis["mean_alerts_per_ecg"][0], 4
+                    ),
+                    "alerts_per_ecg_ci95_high": round(
+                        alert_cis["mean_alerts_per_ecg"][1], 4
+                    ),
+                    "far_all_neg_ci95_low": round(
+                        alert_cis["false_alert_rate_on_all_neg"][0], 4
+                    ),
+                    "far_all_neg_ci95_high": round(
+                        alert_cis["false_alert_rate_on_all_neg"][1], 4
+                    ),
+                    "exact_match_ci95_low": round(alert_cis["exact_match_rate"][0], 4),
+                    "exact_match_ci95_high": round(alert_cis["exact_match_rate"][1], 4),
                 }
             )
 
             if rep_fair:
+                sex_cis = bootstrap_subgroup_fairness_cis(
+                    rep_sex_items, rid_to_grp, g_counts
+                )
+                age_cis = bootstrap_subgroup_fairness_cis(
+                    rep_age_items, rid_to_grp, g_counts
+                )
+                axis_ci_lookup = {"sex": sex_cis, "age_band": age_cis}
                 fcat = pd.concat(rep_fair, ignore_index=True)
                 fgrp = fcat.groupby(["subgroup_axis", "subgroup"], as_index=False)[
                     [
@@ -689,19 +819,31 @@ def run_clinical_and_fairness_analyses(
                     ]
                 ].mean()
                 for _, srow in fgrp.iterrows():
+                    ax_key = str(srow["subgroup_axis"])
+                    g_key = str(srow["subgroup"])
+                    c_map = axis_ci_lookup.get(ax_key, {}).get(g_key, {})
+                    auc_ci = c_map.get("macro_auroc", (float("nan"), float("nan")))
+                    citl_ci = c_map.get("macro_abs_citl", (float("nan"), float("nan")))
+                    ece_ci = c_map.get("macro_ece", (float("nan"), float("nan")))
                     fair_rows.append(
                         {
                             "cohort": cohort_name,
                             "method": label,
-                            "subgroup_axis": srow["subgroup_axis"],
-                            "subgroup": srow["subgroup"],
+                            "subgroup_axis": ax_key,
+                            "subgroup": g_key,
                             "n_records_mean": round(float(srow["n_records"]), 1),
                             "macro_auroc": round(float(srow["macro_auroc"]), 4),
+                            "macro_auroc_ci95_low": round(auc_ci[0], 4),
+                            "macro_auroc_ci95_high": round(auc_ci[1], 4),
                             "macro_auprc": round(float(srow["macro_auprc"]), 4),
                             "macro_ece": round(float(srow["macro_ece"]), 4),
+                            "macro_ece_ci95_low": round(ece_ci[0], 4),
+                            "macro_ece_ci95_high": round(ece_ci[1], 4),
                             "macro_abs_citl": round(
                                 float(srow["macro_abs_cal_intercept_citl"]), 4
                             ),
+                            "macro_abs_citl_ci95_low": round(citl_ci[0], 4),
+                            "macro_abs_citl_ci95_high": round(citl_ci[1], 4),
                             "macro_abs_slope_err": round(
                                 float(srow["macro_abs_cal_slope_err"]), 4
                             ),
@@ -916,6 +1058,11 @@ def write_enriched_audit_receipt(
         for p in sorted(tables_dir.glob("*.csv"))
         if p.name.startswith(("phase4_g12ec_", "g12ec_"))
     }
+    clinical_table_hashes = {
+        p.name: compute_file_sha256(p)
+        for p in sorted(tables_dir.glob("*.csv"))
+        if p.name.startswith(("clinical_", "demographic_subgroup_"))
+    }
 
     receipt_v2 = {
         **orig,
@@ -947,9 +1094,11 @@ def write_enriched_audit_receipt(
         "saved_g12ec_prediction_parquets_sha256": parquet_hashes,
         "g12ec_eval_split_id_digests": eval_split_hashes,
         "g12ec_output_tables_sha256": output_table_hashes,
+        "exploratory_clinical_tables_sha256": clinical_table_hashes,
         "reanalysis_notes": (
-            "All tables in g12ec_primary_preregistered_hypotheses and "
-            "g12ec_exploratory_comparisons were computed strictly read-only from "
+            "All tables in g12ec_primary_preregistered_hypotheses, "
+            "g12ec_exploratory_comparisons, clinical_*, and "
+            "demographic_subgroup_fairness were computed strictly read-only from "
             "the immutable single-pass prediction parquets saved on 2026-12-29T05:32:57Z."
         ),
     }
@@ -963,6 +1112,7 @@ def main() -> None:
     parser.add_argument("--repo-dir", type=Path, default=Path("."))
     parser.add_argument("--scratch-dir", type=Path, default=DEFAULT_SCRATCH)
     parser.add_argument("--skip-boot-and-clinical", action="store_true")
+    parser.add_argument("--clinical-only", action="store_true")
     parser.add_argument("--receipt-only", action="store_true")
     args = parser.parse_args()
 
@@ -971,6 +1121,26 @@ def main() -> None:
     if args.receipt_only:
         receipt_p = write_enriched_audit_receipt(repo_dir, args.scratch_dir, tables_dir)
         print("Updated receipt only:", receipt_p, flush=True)
+        return
+    if args.clinical_only:
+        chap_reps = _load_replicate_parquets(
+            args.scratch_dir / "phase3_predictions", "chapman"
+        )
+        g12_reps = _load_replicate_parquets(
+            args.scratch_dir / "phase4_predictions", "g12ec"
+        )
+        print(
+            "[Clinical + Fairness] Computing OOF thresholds + cohort-consistent "
+            "B=1000 cluster bootstrap 95% CIs...",
+            flush=True,
+        )
+        run_clinical_and_fairness_analyses(
+            args.scratch_dir, chap_reps, g12_reps, tables_dir
+        )
+        receipt_p = write_enriched_audit_receipt(repo_dir, args.scratch_dir, tables_dir)
+        print(
+            "Done! Updated clinical/fairness tables + receipt:", receipt_p, flush=True
+        )
         return
     if not args.skip_boot_and_clinical:
         chap_reps = _load_replicate_parquets(

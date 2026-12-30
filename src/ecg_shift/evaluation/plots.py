@@ -729,6 +729,10 @@ def plot_decision_curves(
         ax.axhline(
             0.0, color="#222222", linestyle="-", linewidth=0.9, label="Treat None"
         )
+        has_ci = {
+            "net_benefit_ci95_low",
+            "net_benefit_ci95_high",
+        }.issubset(cdf.columns)
         for m_lbl, col, ls in focus_methods:
             mdf = cdf[cdf["method"] == m_lbl].sort_values("threshold_pt")
             if mdf.empty:
@@ -743,7 +747,21 @@ def plot_decision_curves(
                 markersize=3.2,
                 label=m_lbl,
             )
-        max_nb = float(cdf["net_benefit_model"].max())
+            if has_ci and m_lbl in {
+                "JEPA L0 (N=0)",
+                "JEPA L2 BCTS (N=256)",
+                "JEPA L4 Arm S (pool)",
+            }:
+                ax.fill_between(
+                    mdf["threshold_pt"],
+                    mdf["net_benefit_ci95_low"],
+                    mdf["net_benefit_ci95_high"],
+                    color=col,
+                    alpha=0.12,
+                    linewidth=0.0,
+                )
+        max_col = "net_benefit_ci95_high" if has_ci else "net_benefit_model"
+        max_nb = float(cdf[max_col].max())
         ax.set_xlim(min(pts) - 0.01, max(pts) + 0.01)
         ax.set_ylim(-0.02, max(0.05, max_nb * 1.15))
         ax.set_xlabel("Clinical Threshold Probability ($p_t$)")
@@ -807,17 +825,53 @@ def plot_subgroup_fairness(
             ]
         ):
             ax = axes[row_idx, col_idx]
+            lo_col = f"{metric_col}_ci95_low"
+            hi_col = f"{metric_col}_ci95_high"
+            has_ci = lo_col in adf.columns and hi_col in adf.columns
             for m_idx, (m_lbl, col) in enumerate(methods):
                 mdf = adf[adf["method"] == m_lbl].set_index("subgroup")
-                vals = [
-                    float(mdf.loc[g, metric_col]) if g in mdf.index else np.nan
-                    for g in order
-                ]
+                vals = np.asarray(
+                    [
+                        float(mdf.loc[g, metric_col]) if g in mdf.index else np.nan
+                        for g in order
+                    ],
+                    dtype=np.float64,
+                )
+                yerr = None
+                if has_ci:
+                    lo_v = np.asarray(
+                        [
+                            float(mdf.loc[g, lo_col]) if g in mdf.index else np.nan
+                            for g in order
+                        ],
+                        dtype=np.float64,
+                    )
+                    hi_v = np.asarray(
+                        [
+                            float(mdf.loc[g, hi_col]) if g in mdf.index else np.nan
+                            for g in order
+                        ],
+                        dtype=np.float64,
+                    )
+                    err_lo = np.where(
+                        np.isfinite(vals) & np.isfinite(lo_v),
+                        np.maximum(0.0, vals - lo_v),
+                        0.0,
+                    )
+                    err_hi = np.where(
+                        np.isfinite(vals) & np.isfinite(hi_v),
+                        np.maximum(0.0, hi_v - vals),
+                        0.0,
+                    )
+                    yerr = np.vstack([err_lo, err_hi])
                 offset = (m_idx - (len(methods) - 1) / 2.0) * w
                 ax.bar(
                     x + offset,
                     vals,
                     width=w * 0.92,
+                    yerr=yerr,
+                    capsize=2.0 if yerr is not None else 0.0,
+                    error_kw={"elinewidth": 0.9, "ecolor": "#222222", "alpha": 0.85},
                     color=col,
                     label=m_lbl,
                     alpha=0.9,
@@ -827,9 +881,9 @@ def plot_subgroup_fairness(
             ax.set_xlabel(row_label)
             ax.set_ylabel(ylabel)
             if metric_col == "macro_auroc":
-                valid_v = adf[metric_col].dropna()
+                valid_v = adf[lo_col if has_ci else metric_col].dropna()
                 if not valid_v.empty:
-                    ax.set_ylim(max(0.85, float(valid_v.min()) - 0.02), 1.005)
+                    ax.set_ylim(max(0.80, float(valid_v.min()) - 0.015), 1.005)
             ax.set_title(f"{row_label}: {p_suffix}", fontweight="bold")
             ax.grid(True, axis="y", linestyle=":", alpha=0.4)
 
