@@ -252,16 +252,23 @@ def run_experiment_5c_track_b_codecs(
     for (ds, codec), g in per_rec_df.groupby(["dataset", "codec"], sort=True):
         valid = g[g["encoded_bytes"] > 0]
         n_total = len(g)
+        n_valid = len(valid)
         n_exact = int((g["bit_exact"] & g["mask_exact"]).sum())
-        n_meta = int(g["metadata_exact"].sum())
+        meta_col = g["metadata_exact"]
+        meta_pct: float = (
+            float("nan")
+            if meta_col.isna().all()
+            else round(100.0 * int(meta_col.fillna(False).sum()) / n_total, 2)
+        )
         if valid.empty:
             summary_rows.append(
                 {
                     "dataset": ds,
                     "codec": codec,
                     "n_records": n_total,
+                    "n_valid_records": 0,
                     "bit_mask_exact_pct": round(100.0 * n_exact / n_total, 2),
-                    "metadata_exact_pct": round(100.0 * n_meta / n_total, 2),
+                    "metadata_exact_pct": meta_pct,
                     "overall_ratio": np.nan,
                     "median_ratio": np.nan,
                     "bits_per_sample": np.nan,
@@ -281,8 +288,9 @@ def run_experiment_5c_track_b_codecs(
                 "dataset": ds,
                 "codec": codec,
                 "n_records": n_total,
+                "n_valid_records": n_valid,
                 "bit_mask_exact_pct": round(100.0 * n_exact / n_total, 2),
-                "metadata_exact_pct": round(100.0 * n_meta / n_total, 2),
+                "metadata_exact_pct": meta_pct,
                 "overall_ratio": round(overall_ratio, 4),
                 "median_ratio": round(float(valid["compression_ratio"].median()), 4),
                 "bits_per_sample": round(float(valid["bits_per_sample"].mean()), 3),

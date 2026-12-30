@@ -15,18 +15,19 @@
     "n_failed": 67
   },
   "n_replicates_evaluated": 114,
-  "addendum_generated_utc": "2026-12-30T10:31:19.002143+00:00",
+  "addendum_generated_utc": "2026-12-30T16:57:56.883462+00:00",
   "single_pass_status": "UNMODIFIED_NO_NEW_FORWARD_PASS",
   "gate2_reverified": {
     "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
     "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
     "lockfile_sha256": "9454e70164d2ad028c36d035aab8e0b619e6e748b700a626384c913a6fe9898f"
   },
-  "git_head_at_addendum": "2c47b6c65d3dc2698009afdc3964ea8d9c22c8f3",
+  "git_head_at_addendum": "6c45638e0322a476f564c4ba9428f56e6ddaf8b9",
+  "generated_from_dirty_tree": false,
   "script_hashes_sha256": {
     "scripts/run_phase4_g12ec.py@6f28d7b_single_pass": "6ae5cf993c3eb6bf215bdd97da85a0de0a6752786fdd0586c809a56f3cdd67e2",
     "scripts/run_phase4_g12ec.py": "4ce094ea0cda076e2cfcb4a602965d447a853fdaa18e64c90762e90d7f96402d",
-    "scripts/reanalyze_saved_predictions.py": "1be77fadac1c80f84f5eedc8a5029c0d55f279316a6fd98ebd03e484f8b28e77"
+    "scripts/reanalyze_saved_predictions.py": "01337e189b543c6095052ebf4f43103f0c6b58ae896fb1c68bbc577492917128"
   },
   "runner_post_execution_diff_note": "Commit 17d02bf changed only L5 LabelBudgetLedger(budget_n=None) to budget_n=len(draw.adapt_ids) in scripts/run_phase4_g12ec.py for strict budget metadata hardening; locked G12EC was never re-run after the single-pass execution recorded at commit 6f28d7b.",
   "saved_g12ec_prediction_parquets_sha256": {
@@ -57,10 +58,10 @@
     "phase4_g12ec_sb_hr_zone.csv": "182a728baf8cd134f9fdd9d93d8af0e62c0260da44b1428370ff45878e1aeace"
   },
   "exploratory_clinical_tables_sha256": {
-    "clinical_alert_burden.csv": "eaa9843ee279282ccad6450201781ca7a58930af529e3af45e0d04cf874a0754",
-    "clinical_decision_curves.csv": "94188e6c57a30678b05963ba039d86ef7c46a2b5106b4f0b0c93ea00fcf695f3",
-    "clinical_operating_points.csv": "7d2325376517215e1ba8031268d05b44395ddeb950efa5935303f5aede7e37f5",
-    "demographic_subgroup_fairness.csv": "a012b5ff4a24694a4a50731a69297313f23572e8476722b9517136c0322700ef"
+    "clinical_alert_burden.csv": "3fc71f2604cf70692281c2970287e0f92d05972a8b1d367863201b30842c1a46",
+    "clinical_decision_curves.csv": "f00069a47c2ce5d4165db8d47f0371806c48733324245800180d24131e3b892a",
+    "clinical_operating_points.csv": "01ccea77287e334736473d356141f523ebe7089bf9ff0c5d6b8db2d47bc73f86",
+    "demographic_subgroup_fairness.csv": "a9fec51196ca9e733751a21d1bbc3db7be10ab68e29f4b21b26605d1532017f7"
   },
   "reanalysis_notes": "All tables in g12ec_primary_preregistered_hypotheses, g12ec_exploratory_comparisons, clinical_*, and demographic_subgroup_fairness were computed strictly read-only from the immutable single-pass prediction parquets saved on 2026-12-29T05:32:57Z."
 }

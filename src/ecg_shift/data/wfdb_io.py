@@ -109,7 +109,7 @@ class StorageFormatBenchmarkRow:
     bits_per_sample: float
     bit_exact: bool
     mask_exact: bool
-    metadata_exact: bool
+    metadata_exact: bool | None
     write_seconds: float
     warm_read_seconds: float
     cold_read_seconds: float
@@ -780,7 +780,7 @@ def benchmark_record_storage_formats(
         enc_bytes: int,
         b_ok: bool,
         m_ok: bool,
-        meta_ok: bool,
+        meta_ok: bool | None,
         w_sec: float,
         warm_r_sec: float,
         cold_r_sec: float,
@@ -988,7 +988,7 @@ def benchmark_record_storage_formats(
                     enc_sz,
                     sf_bit_ok,
                     sf_mask_ok,
-                    True,
+                    None,
                     w_sf,
                     warm_sf,
                     cold_sf,

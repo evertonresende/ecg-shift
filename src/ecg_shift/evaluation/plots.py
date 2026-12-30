@@ -820,14 +820,18 @@ def plot_subgroup_fairness(
         w = 0.15
         for col_idx, (metric_col, ylabel, p_suffix) in enumerate(
             [
-                ("macro_auroc", "Macro-AUROC", "Discrimination"),
-                ("macro_abs_citl", "Macro |CITL|", "Calibration Shift"),
+                ("macro_auroc", "Macro-AUROC (95% CI)", "Discrimination"),
+                ("macro_abs_citl", "Macro |CITL| (Point Est.)", "Calibration Shift"),
             ]
         ):
             ax = axes[row_idx, col_idx]
             lo_col = f"{metric_col}_ci95_low"
             hi_col = f"{metric_col}_ci95_high"
-            has_ci = lo_col in adf.columns and hi_col in adf.columns
+            has_ci = (
+                metric_col == "macro_auroc"
+                and lo_col in adf.columns
+                and hi_col in adf.columns
+            )
             for m_idx, (m_lbl, col) in enumerate(methods):
                 mdf = adf[adf["method"] == m_lbl].set_index("subgroup")
                 vals = np.asarray(
@@ -1046,7 +1050,7 @@ def plot_track_b_codec_comparison(
         ov_ptb = 100.0 - w212_ptb_exact
         ov_mim = (100.0 - w212_mim_exact) if w212_mim_exact is not None else 0.0
         axes[0].annotate(
-            f"12-bit overflow (lossy!)\nPTB-XL: {ov_ptb:.1f}% fail\nMIMIC: {ov_mim:.1f}% fail",
+            f"12-bit overflow (ValueError)\nPTB-XL: {ov_ptb:.1f}% rejected\nMIMIC: {ov_mim:.1f}% rejected",
             xy=(w212_idx - w / 2.0, 1.62),
             xytext=(w212_idx - 0.15, 2.88),
             fontsize=7.6,

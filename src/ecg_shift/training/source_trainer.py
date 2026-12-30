@@ -12,6 +12,7 @@ import json
 import math
 import os
 import tempfile
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,7 @@ def load_cohort_shards_in_memory(
     split: str | None = None,
     min_age: float | None = None,
     allow_locked_g12ec: bool = False,
+    shard_hashes: Mapping[str, str] | None = None,
 ) -> CohortTensorBundle:
     """Load QA-valid packed shards aligned strictly by record_id with manifest."""
     sdir = Path(shards_dir)
@@ -129,8 +131,11 @@ def load_cohort_shards_in_memory(
         man_df = man_df[man_df["age_years"].notna() & (man_df["age_years"] >= min_age)]
 
     valid_idx = idx_df[idx_df["signal_valid"]].copy()
+    idx_cols = ["record_id", "shard_file", "shard_row"]
+    if "shard_sha256" in valid_idx.columns:
+        idx_cols.append("shard_sha256")
     merged = man_df.merge(
-        valid_idx[["record_id", "shard_file", "shard_row"]],
+        valid_idx[idx_cols],
         on="record_id",
         how="inner",
     )
@@ -146,11 +151,22 @@ def load_cohort_shards_in_memory(
     signal_chunks: list[np.ndarray] = []
     aligned_rows: list[pd.DataFrame] = []
     for shard_file, group in merged.groupby("shard_file", sort=True):
-        shard_path = sdir / str(shard_file)
+        shard_key = str(shard_file)
+        shard_path = sdir / shard_key
+        expected_sha: str | None = None
+        if shard_hashes is not None and shard_key in shard_hashes:
+            expected_sha = str(shard_hashes[shard_key])
+        elif "shard_sha256" in group.columns:
+            sha_vals = group["shard_sha256"].dropna().astype(str).unique().tolist()
+            if len(sha_vals) > 1:
+                raise ValueError(f"Inconsistent shard_sha256 entries for {shard_key}")
+            if len(sha_vals) == 1 and sha_vals[0]:
+                expected_sha = sha_vals[0]
         sig_arr, shard_rids, meta = read_packed_shard(
             shard_path,
             as_float32=False,
             expected_leads=INDEPENDENT_8_LEADS,
+            expected_sha256=expected_sha,
         )
         if int(meta["fs"]) != DEFAULT_SAMPLING_RATE_HZ:
             raise ValueError(

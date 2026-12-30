@@ -19,9 +19,17 @@ local NVMe storage.
 
 - **Code:** MIT License ([LICENSE](../LICENSE)). Clean-room implementations of
   `XResNet1D101`, `InceptionTime1D`, and `ECGJEPAEncoder` with zero GPL-3.0 code.
-- **Published Model Weights:** 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` + upstream
-  `ECG-JEPA` pretrained strictly on `ecg-arrhythmia 1.0.0` and `CODE-15%`).
-  `MIMIC-IV-ECG` (ODbL v1.0) is strictly excluded from training, tuning, and calibration.
+- **Model Weights (100% CC BY 4.0 Lineage, Pending Public Upload):** Trained strictly
+  on `PTB-XL 1.0.3` plus upstream `ECG-JEPA` pretrained on `ecg-arrhythmia 1.0.0` and
+  `CODE-15%`. `MIMIC-IV-ECG` (ODbL v1.0) is strictly excluded from training, tuning,
+  and calibration. Checkpoints are currently archived locally with verified SHA-256
+  digests in [source_checkpoints_model_card.md](model_cards/source_checkpoints_model_card.md)
+  pending public hosting (Hugging Face / Zenodo DOI to be linked upon public release)
+  and can be reproduced end to end from the commands below.
+- **Packed Training Shards vs. Track B Archival Storage:** Packed `.npz` training and
+  evaluation shards default to IEEE-754 `float16` physical mV arrays (lossy ~1e-3 mV
+  quantization for compact ML staging), whereas Track B validates bit-exact lossless
+  16-bit integer archival storage via `wfdb` v7 FLAC format `516`.
 - **Upstream `ECG-JEPA` Checkpoint Provenance:**
   - Repository: `sehunfromdaegu/ECG_JEPA` (commit `d937ad2c`, MIT License)
   - Paper: `arXiv:2410.08559v5` (CC BY 4.0)
@@ -30,10 +38,10 @@ local NVMe storage.
 
 ## 2. Exact End-to-End Reproduction Commands
 
-### Local CPU Environment (Audit, Unit Tests, Read-Only Reanalysis, Plotting)
+### Local CPU Environment (Locked via `uv.lock`: Audit, Unit Tests, Read-Only Reanalysis, Plotting)
 
 ```sh
-uv sync --group dev
+uv sync --locked --group dev
 uv run ruff format --check .
 uv run ruff check .
 uv run python scripts/run_phase4_g12ec.py --check-gate-only
@@ -41,6 +49,11 @@ uv run pytest -v
 ```
 
 ### GPU Execution on Google Colab (T4 / L4 / A100 / H100)
+
+Note: Colab GPU runs preserve Colab's preinstalled CUDA `torch` stack and install
+additional ML packages (`peft`, `safetensors`, `wfdb@c22b3e0`, `zstandard`) via
+`scripts/colab_bootstrap.sh`, which prints exact installed package versions at startup
+(Phase 5 GPU runs executed on `PyTorch 2.16.0+cu132`, `wfdb 7.0.0`, `peft 0.22.0`).
 
 ```sh
 # 0. Bootstrap Colab environment and verify Gate 0 GPU parity

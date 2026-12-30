@@ -144,9 +144,12 @@ metrics: [phase4_g12ec_per_class.md](tables/phase4_g12ec_per_class.md).
 
 All analyses in this section were computed strictly read-only from the immutable
 single-pass `G12EC` prediction parquets without retraining or tuning on `G12EC`, are
-explicitly labeled **exploratory**, and report `B = 1,000` cohort-consistent cluster
-bootstrap 95% CIs plus leak-free 5-fold stratified out-of-fold (OOF) iso-specificity
-and iso-sensitivity evaluation:
+explicitly labeled **exploratory**, and report `B = 1,000` record-clustered bootstrap
+95% CIs on smooth discrimination/utility metrics. Fixed-threshold (`p >= 0.5`) and DCA
+metrics use zero holdout labels (strictly honoring `N`), whereas 5-fold stratified OOF
+`Sens@Spec=95%` / `Spec@Sens=90%` fit fold cutoffs on ~80% of the evaluation holdout
+and are explicitly tagged (`oof_threshold_scope = eval_5fold_oof_outside_N`) as
+**label-rich ROC operating-point diagnostics outside adaptation budget `N`**:
 
 1. **Operating-point performance and multi-label alert burden
    ([clinical_operating_points.md](tables/clinical_operating_points.md),
@@ -160,14 +163,15 @@ and iso-sensitivity evaluation:
      0.7517]`, `+0.094`) and `XResNet` F1 to `0.7432` (`[0.7313, 0.7553]`, `+0.157`),
      lifting exact-match rate to `81.02%` (`[80.25%, 81.76%]`).
    - `L4 Arm S (pool)` achieves the best overall exploratory operating-point balance:
-     **`0.8281` F1 (`[0.8156, 0.8395]`)**, **`0.9364` 5-fold OOF `Sens@Spec=95%`
-     (`[0.9274, 0.9450]`, achieved Spec `0.9497`)**, and **`88.39%` exact-match rate
-     (`[87.72%, 89.05%]`)** (`0.478` alerts/ECG `[0.465, 0.491]`), ahead of `L3 Lin`
-     (`0.8218` F1 `[0.8091, 0.8331]`, `0.9310` OOF `Sens@Spec=95%` `[0.9216, 0.9398]`)
-     and `L5 Full FT` (`0.8245` F1 `[0.8121, 0.8358]`, `0.9241` OOF `Sens@Spec=95%`
-     `[0.9148, 0.9332]`). OOF cutoffs match in-sample cutoffs within `<= 0.001` across
-     `n = 5,139` holdouts; bootstrap CIs on OOF metrics condition on the 5-fold OOF
-     cutoffs.
+     **`0.8281` F1 (`[0.8156, 0.8395]`)**, **`0.9364` label-rich 5-fold OOF
+     `Sens@Spec=95%` (`[0.9274, 0.9450]`, achieved Spec `0.9497`, outside budget `N`)**,
+     and **`88.39%` exact-match rate (`[87.72%, 89.05%]`)** (`0.478` alerts/ECG
+     `[0.465, 0.491]`), ahead of `L3 Lin` (`0.8218` F1 `[0.8091, 0.8331]`, `0.9310`
+     OOF `Sens@Spec=95%` `[0.9216, 0.9398]`) and `L5 Full FT` (`0.8245` F1 `[0.8121,
+     0.8358]`, `0.9241` OOF `Sens@Spec=95%` `[0.9148, 0.9332]`). Evaluated macro
+     `Sens@Spec=95%` and `Spec@Sens=90%` metrics agree between 5-fold OOF and in-sample
+     evaluation within `<= 0.0021` on `G12EC` (`<= 0.0027` on `Chapman-Shaoxing`);
+     bootstrap CIs on OOF metrics condition on those 5-fold OOF cutoffs.
 2. **Decision Curve Analysis (Vickers & Elkin Net Benefit, exploratory,
    [clinical_decision_curves.md](tables/clinical_decision_curves.md)):**
    - On `SB` at low clinical decision thresholds (`p_t = 0.05` to `0.10`), uncalibrated
@@ -184,17 +188,19 @@ and iso-sensitivity evaluation:
      Treat-None across the entire `0.05` to `0.50` range.
 3. **Demographic subgroup fairness (`sex` and `age_band`,
    [demographic_subgroup_fairness.md](tables/demographic_subgroup_fairness.md)):**
-   - `L4 Arm S (pool)` improves discrimination and slashes `|CITL|` in every sex and
-     age stratum while shrinking the `<50` vs. `>=70` AUROC gap by 3.3x (`0.0204` under
-     `L0` -> `0.0061` under `L4 Arm S`: `<50` `0.9715` `[0.9518, 0.9860]` vs. `>=70`
-     `0.9776` `[0.9719, 0.9823]`), maintaining balanced sex calibration (`Female
-     |CITL| = 0.173` `[0.163, 0.349]`, `Male |CITL| = 0.168` `[0.166, 0.315]`).
-   - Residual `<50` calibration error (`|CITL| = 0.357` `[0.277, 0.616]` vs. `0.183`
-     `[0.167, 0.337]` in `50 to 69`) reflects lower arrhythmia base rates in younger
-     patients and demonstrates why subgroup-level calibration auditing remains
-     mandatory alongside global metrics. Note that nonnegative convex calibration
-     functionals (`|CITL|`, `ECE`) exhibit minor positive finite-sample Jensen shift
-     in percentile bootstrap CIs when per-class errors approach zero.
+   - `L4 Arm S (pool)` improves point-estimate discrimination and calibration in every
+     sex and age stratum: `Female AUROC = 0.9825` (`[0.9783, 0.9866]`, `|CITL| =
+     0.173`), `Male AUROC = 0.9733` (`[0.9678, 0.9782]`, `|CITL| = 0.168`), `<50 AUROC
+     = 0.9715` (`[0.9518, 0.9860]`, `|CITL| = 0.357`), `50 to 69 AUROC = 0.9722`
+     (`[0.9662, 0.9785]`, `|CITL| = 0.183`), and `>=70 AUROC = 0.9776` (`[0.9719,
+     0.9823]`, `|CITL| = 0.196`).
+   - Descriptively, the `<50` vs. `>=70` point-estimate AUROC gap narrows from `0.0204`
+     under `L0` to `0.0061` under `L4 Arm S`, although `<50`'s wider 95% CI overlaps
+     `>=70` (not statistically significant). Residual `<50` `|CITL|` (`0.357` vs.
+     `0.183` in `50 to 69`) is descriptive and consistent with lower arrhythmia
+     prevalence and smaller positive counts in younger patients. Single-stratum
+     percentile CIs are reported for `Macro-AUROC` only and omitted for nonnegative
+     plug-in `|CITL|` and `ECE` to avoid finite-sample Jensen bias near zero.
 
 ![Exploratory Decision Curve Analysis on Locked G12EC](figures/g12ec_decision_curves.png)
 

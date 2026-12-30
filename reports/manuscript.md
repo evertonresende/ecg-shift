@@ -51,21 +51,21 @@ frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `
 lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats fixed-schedule
 `L5` (`+0.0042` AUROC, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in
 AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156, 0.8395]`), and
-leak-free 5-fold out-of-fold `Sens@Spec=95%` (`0.9364`, 95% CI `[0.9274, 0.9450]`,
-achieved Spec `0.9497`). Exploratory Decision Curve Analysis with `B = 1,000`
-cohort-consistent cluster bootstrap 95% CIs further shows zero-shot `L0` yields
-strictly lower Net Benefit than Treat-All on `SB` at low decision thresholds
-(`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat All = 0.1189`, gain
-`-0.0411` `[-0.0475, -0.0350]`), immediately reversed above Treat-All by `L2 BCTS`
-(`NB = 0.1419` `[0.1335, 0.1503]`) and maximized by `L4 Arm S` (`NB = 0.1597`
+label-rich 5-fold out-of-fold `Sens@Spec=95%` (evaluated on the holdout outside
+budget `N`: `0.9364`, 95% CI `[0.9274, 0.9450]`, achieved Spec `0.9497`). Exploratory
+Decision Curve Analysis with `B = 1,000` record-clustered bootstrap 95% CIs further
+shows zero-shot `L0` yields strictly lower Net Benefit than Treat-All on `SB` at low
+decision thresholds (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat All =
+0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`), immediately reversed above Treat-All by
+`L2 BCTS` (`NB = 0.1419` `[0.1335, 0.1503]`) and maximized by `L4 Arm S` (`NB = 0.1597`
 `[0.1511, 0.1679]` at `p_t = 0.05`, declining to `0.1450` `[0.1361, 0.1532]` at
-`p_t = 0.50`). Post-lock
-development-cohort extensions confirm that giving `L5` budget-matched `85/15` early
-stopping + LR/WD grid + post-hoc `BCTS` significantly rescues `L5` calibration
-(`p_holm = 0.012`), yet `L4 Arm S` retains AUROC parity/advantage (`0.9914-0.9941`
-vs. `0.9905-0.9921`), and 3-seed training across 3 architectures (including 0.92M-param
-100% SSL-unseen `InceptionTime1D`) proves calibration collapse and 7-parameter `BCTS`
-rescue (3.3x to 11.7x `|CITL|` reduction) are architecture-invariant.
+`p_t = 0.50`). Post-lock development-cohort extensions confirm that adding post-hoc
+`BCTS` on top of budget-matched `85/15` early stopping + LR/WD grid rescues `L5`
+calibration (`p_holm = 0.012`; early stopping alone worsens `|CITL|`), yet 191x-smaller
+`L4 Arm S` maintains AUROC parity (`0.9914 to 0.9941` vs. `0.9905 to 0.9921`;
+`Chapman` `p_holm = 0.104`), and 3-seed training across 3 architectures (including
+0.92M-param 100% SSL-unseen `InceptionTime1D`) proves mean calibration collapse and
+7-parameter `BCTS` rescue (3.3x to 11.7x `|CITL|` reduction) are architecture-invariant.
 
 **Conclusions:** Safe cross-hospital ECG deployment requires separating label-policy
 shift from acquisition shift, auditing subgroup calibration and clinical net benefit
@@ -188,10 +188,12 @@ cohort-consistent replicate-averaged paired bootstrap (`B = 1,000` pre-registere
 the strictly separated 6-test primary family (`H1_em`, `H1_adabn`, `H2_bcts`, `H3_256`,
 `H3_1024`, and exact margin-shifted `-0.010` non-inferiority `H4_pool_ni`). Post-hoc
 exploratory evaluations (separate Holm family, Decision Curve Analysis Net Benefit,
-5-fold stratified out-of-fold iso-specificity/sensitivity operating points, multi-label
-alert burden, and sex/age subgroup fairness, all with `B = 1,000` cohort-consistent
-cluster bootstrap 95% CIs) were computed strictly read-only on the immutable saved
-prediction parquets.
+fixed-threshold `p >= 0.5` operating points and multi-label alert burden, label-rich
+5-fold stratified out-of-fold iso-specificity/sensitivity ROC diagnostics outside
+budget `N`, and sex/age subgroup fairness with `B = 1,000` cohort-consistent cluster
+bootstrap 95% CIs on smooth discrimination/utility metrics and point estimates on
+nonnegative calibration functionals) were computed strictly read-only on the immutable
+saved prediction parquets.
 
 ---
 
@@ -259,10 +261,15 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
 ### 3.4 Clinical Utility, Pareto Frontier, and Demographic Fairness (Exploratory)
 
 All exploratory clinical and fairness tables report `B = 1,000` cohort-consistent
-cluster bootstrap 95% CIs computed strictly read-only on the immutable saved
-prediction parquets, and replace in-sample threshold selection with leak-free 5-fold
-stratified out-of-fold (OOF) iso-specificity/sensitivity evaluation (bootstrap CIs on
-OOF operating points condition on the 5-fold OOF cutoffs):
+cluster bootstrap 95% CIs (record-clustered on `Chapman-Shaoxing` and `G12EC`;
+patient-clustered on `PTB-XL`) computed strictly read-only on the immutable saved
+prediction parquets. Fixed-threshold (`p >= 0.5`) metrics and Decision Curve Analysis
+strictly honor adaptation budget `N` (zero holdout labels read). By contrast, 5-fold
+stratified out-of-fold (OOF) `Sens@Spec=95%` and `Spec@Sens=90%` learn fold thresholds
+on ~80% of the evaluation holdout (~`4,111` labels on `G12EC`) and are explicitly
+flagged (`oof_threshold_scope = eval_5fold_oof_outside_N`) as **label-rich ROC
+operating-point diagnostics outside adaptation budget `N`** (bootstrap CIs condition
+on those 5-fold OOF cutoffs):
 
 - **Pareto frontier across budgets (`L2 -> L3 -> L4`):** On `G12EC`, frozen-feature
   `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `N = 256` (`0.9704`
@@ -272,12 +279,13 @@ OOF operating points condition on the 5-fold OOF cutoffs):
   (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC
   (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156, 0.8395]` vs. `L3`
   `0.8218` `[0.8091, 0.8331]`), exact-match rate (`88.39%` `[87.72%, 89.05%]`), and
-  5-fold OOF `Sens@Spec=95%` (`0.9364` `[0.9274, 0.9450]`, achieved Spec `0.9497`,
-  vs. `L0` `0.8910` `[0.8799, 0.9012]` and `L5` `0.9241` `[0.9148, 0.9332]`;
+  label-rich 5-fold OOF `Sens@Spec=95%` (`0.9364` `[0.9274, 0.9450]`, achieved Spec
+  `0.9497`, vs. `L0` `0.8910` `[0.8799, 0.9012]` and `L5` `0.9241` `[0.9148, 0.9332]`;
   [clinical_operating_points.md](tables/clinical_operating_points.md),
-  [clinical_alert_burden.md](tables/clinical_alert_burden.md)). On `n = 5,139`
-  holdouts, 5-fold OOF cutoffs agree with in-sample cutoffs within `<= 0.001`,
-  confirming negligible threshold-selection optimism.
+  [clinical_alert_burden.md](tables/clinical_alert_burden.md)). Across all rows,
+  evaluated `Sens@Spec=95%` and `Spec@Sens=90%` macro metrics agree between 5-fold OOF
+  and in-sample evaluation within `<= 0.0021` on `G12EC` (`<= 0.0027` on
+  `Chapman-Shaoxing`).
 - **Decision Curve Analysis (Net Benefit, exploratory):** On `G12EC` `SB` at low
   decision thresholds (`p_t = 0.05` to `0.10`), zero-shot `JEPA L0` yields **strictly
   lower Net Benefit than Treat-All** (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]`
@@ -289,18 +297,21 @@ OOF operating points condition on the 5-fold OOF cutoffs):
   monotonically to `0.1450` `[0.1361, 0.1532]` at `p_t = 0.50` while outperforming
   both Treat-All and Treat-None across the full threshold range
   ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
-- **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves both discrimination
-  and calibration in every sex and age stratum, shrinking the `<50` vs. `>=70` AUROC gap
-  3.3x (`0.0204` under `L0` -> `0.0061` under `L4 Arm S`: `<50` `0.9715` `[0.9518,
-  0.9860]` vs. `>=70` `0.9776` `[0.9719, 0.9823]`) while achieving balanced sex
-  calibration (`Female |CITL| = 0.173` `[0.163, 0.349]`, `Male |CITL| = 0.168`
-  `[0.166, 0.315]`; `Female AUROC = 0.9825` `[0.9783, 0.9866]`, `Male AUROC = 0.9733`
-  `[0.9678, 0.9782]`), though `<50` retains higher residual `|CITL|` (`0.357` `[0.277,
-  0.616]` vs. `0.183` `[0.167, 0.337]` in `50 to 69`) due to lower younger-adult
-  prevalence ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
-  Because `|CITL|` and `ECE` are nonnegative convex error functionals, percentile
-  bootstrap intervals show minor positive finite-sample Jensen shift whenever per-class
-  calibration errors approach zero.
+- **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves point-estimate
+  discrimination and calibration in every sex and age stratum: `Female AUROC = 0.9825`
+  (`[0.9783, 0.9866]`, `|CITL| = 0.173`), `Male AUROC = 0.9733` (`[0.9678, 0.9782]`,
+  `|CITL| = 0.168`), `<50 AUROC = 0.9715` (`[0.9518, 0.9860]`, `|CITL| = 0.357`),
+  `50 to 69 AUROC = 0.9722` (`[0.9662, 0.9785]`, `|CITL| = 0.183`), and `>=70 AUROC =
+  0.9776` (`[0.9719, 0.9823]`, `|CITL| = 0.196`). Descriptively, the `<50` vs. `>=70`
+  point-estimate AUROC gap narrows from `0.0204` (`L0`) to `0.0061` (`L4 Arm S`),
+  although `<50`'s wider 95% CI overlaps `>=70` (not statistically significant), and
+  higher residual `<50` `|CITL|` is descriptive and consistent with lower arrhythmia
+  prevalence and smaller positive counts in younger adults rather than an established
+  causal mechanism ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
+  Single-stratum percentile bootstrap CIs are deliberately reported for `Macro-AUROC`
+  only and omitted for nonnegative plug-in calibration functionals (`|CITL|`, `ECE`),
+  whose nonparametric bootstrap distributions exhibit systematic upward Jensen bias
+  near zero (formal `|CITL|` uncertainty is evaluated on paired method deltas in §3.3).
 
 ### 3.5 Post-Lock Supplementary Extensions on Development Cohorts (Fair `L5` + Multi-Seed 3-Architecture)
 
@@ -311,25 +322,31 @@ experiments ([phase5_mit_upgrades_report.md](phase5_mit_upgrades_report.md)):
    post-hoc `BCTS`) vs. `L4 Arm S (+ BCTS)` and `L3`
    ([phase5a_fair_l5_summary.md](tables/phase5a_fair_l5_summary.md),
    [phase5a_fair_l5_bootstrap.md](tables/phase5a_fair_l5_bootstrap.md)):**
-   - Reserving `15%` of `N = pool` strictly inside `LabelBudgetLedger` for early
-     stopping (`best ep = 6/7/6` on `Chapman-Shaoxing`, `ep = 3` on `Ningbo`) and
-     post-hoc `BCTS` (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`)
-     significantly rescues `L5` calibration on both cohorts: `|CITL|` drops `-0.3616`
-     (`0.6821 -> 0.3205`, `p_holm = 0.012`) and `|Slope - 1|` drops 3.0x (`0.4149 ->
-     0.1366`) on `Chapman-Shaoxing` (`K = 3`), and `-0.6425` (`0.9636 -> 0.3212`,
-     `p_holm = 0.012`; `|Slope - 1|` `0.4879 -> 0.0714`) on `Ningbo` (`K = 1`).
-   - Even against this calibrated Fair `L5 + BCTS` ceiling, 191x-smaller `L4 Arm S`
-     (`446,982` params, IEEE-754 `fp32` merge diff `<= 7.63e-06`) retains equal or
-     higher AUROC (`0.9918` fixed / `0.9914` ES+BCTS vs. `0.9905` on `Chapman`,
-     `delta = +0.0013` CI `[+0.0002, +0.0025]`; `0.9941` vs. `0.9921` on `Ningbo`) and
-     achieves the lowest slope error on `Chapman` (`0.0782` vs. `0.1366`).
+   - Reserving `15%` of `N = pool` strictly inside `LabelBudgetLedger` (`n_labels_spent
+     == pool_n`; note that `L5` intentionally received a larger search budget of 3
+     configs x 12 to 20 epochs vs. 1 config x 10 epochs for `L4`, and post-hoc `BCTS`
+     reused that same `15%` internal validation split) shows that `85/15` early stopping
+     + LR/WD grid *alone* (`L5_fair_es` raw) actually worsens `|CITL|` on
+     `Chapman-Shaoxing` (`0.6821 -> 0.8140`). Adding 7-parameter **post-hoc `BCTS`**
+     (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`) drives the entire calibration
+     rescue: `|CITL|` drops `-0.3616` (`0.6821 -> 0.3205`, `p_holm = 0.012`) and
+     `|Slope - 1|` drops 3.0x (`0.4149 -> 0.1366`) on `Chapman-Shaoxing` (`K = 3`), and
+     `-0.6425` (`0.9636 -> 0.3212`, `p_holm = 0.012`; `|Slope - 1|` `0.4879 -> 0.0714`)
+     on `Ningbo` (`K = 1`).
+   - Even against this generously tuned `L5 + BCTS` ceiling, 191x-smaller `L4 Arm S`
+     (`446,982` params, IEEE-754 `fp32` merge diff `<= 7.63e-06`) maintains AUROC parity
+     (`0.9918` fixed / `0.9914` ES+BCTS vs. `0.9905` on `Chapman`: `delta = +0.0013`,
+     unadjusted 95% CI `[+0.0002, +0.0025]`, `p_raw = 0.026`, **non-significant after
+     Holm correction `p_holm = 0.104`**; `0.9941` vs. `0.9921` on `Ningbo` `K = 1`,
+     `p_holm = 0.440`) and achieves the lowest slope error on `Chapman` (`0.0782` vs.
+     `0.1366`).
    - On `Chapman-Shaoxing` (where upstream `LAFB/LPFB -> LBBB` taxonomy collapse
      requires feature-space re-alignment), `L3 Linear` trails `L5_fair_es_bcts` by
      `-0.0043` AUROC (`p_holm = 0.012`) and `L4` by `-0.0055`, identifying precisely
-     when backbone LoRA adaptation adds representation value over a frozen head. At
-     large target volume (`Ningbo` `N = 16,664`), 100% SSL-unseen `XResNet1D101` with
-     Fair ES+BCTS reaches `0.9942` AUROC and `|CITL| = 0.1964`, matching `ECG-JEPA L4`
-     (`0.9941`).
+     when backbone LoRA adaptation adds representation value over a frozen head. On the
+     single `Ningbo` `K = 1` draw (`N = 16,664`, point estimate without replicate
+     variance), 100% SSL-unseen `XResNet1D101` with Fair ES+BCTS reaches `0.9942` AUROC
+     and `|CITL| = 0.1964`, comparable to `ECG-JEPA L4` (`0.9941`).
    ![Budget-Matched Fair L5 Full FT Ablation on Chapman-Shaoxing](figures/phase5a_fair_l5_ablation.png)
 2. **Multi-Seed `PTB-XL` Source Training (`S = 3` Seeds: `42, 137, 2026`) Across 3
    Architectures Including 100% SSL-Unseen `InceptionTime1D`
@@ -339,10 +356,11 @@ experiments ([phase5_mit_upgrades_report.md](phase5_mit_upgrades_report.md)):
      compact `0.92M`-param `InceptionTime1D` (`0.9811 +/- 0.0013`, 93x smaller than
      `ECG-JEPA`).
    - Zero-shot `L0` calibration collapse (`|CITL| = 1.67 to 2.39`), `L1` failure on
-     `Chapman`, and universal 7-parameter `L2 BCTS (N = 256)` rescue (slashing `|CITL|`
-     **3.3x to 11.7x** and reducing cross-seed `|CITL|` SD **1.1x to 15x** overall,
-     including **2.6x to 15x** on `Chapman-Shaoxing` and **1.1x to 15.1x** on `Ningbo`)
-     replicate across every architecture, including both 100% SSL-unseen CNNs.
+     `Chapman`, and universal 7-parameter `L2 BCTS (N = 256)` mean `|CITL|` rescue
+     (**3.3x to 11.7x** reduction) replicate across every architecture and all 3 seeds,
+     including both 100% SSL-unseen CNNs (descriptive cross-seed `|CITL|` SD ratios are
+     `1.10x to 15.1x`, though with `S = 3` seeds and `df = 2`, variance ratios are not
+     statistically distinguishable from `1.0`).
    - Directly quantifying SSL exposure asymmetry on `Ningbo`, `ECG-JEPA L0` starts
      `+0.0108` AUROC above SSL-unseen `XResNet1D101` (`0.9867` vs. `0.9759`), but
      target adaptation at `N = pool` narrows the gap to `0.0014` (`0.9935` vs. `0.9921`

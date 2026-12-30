@@ -51,19 +51,20 @@ storage validation.
      achieves the lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats
      fixed-schedule `L5` (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at
      `pool` in AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`, 95% CI `[0.8156,
-     0.8395]`), and leak-free 5-fold OOF `Sens@Spec=95%` (`0.9364`, 95% CI `[0.9274,
-     0.9450]`, achieved Spec `0.9497`).
+     0.8395]`), and label-rich 5-fold OOF `Sens@Spec=95%` (evaluated on the holdout
+     outside budget `N`: `0.9364`, 95% CI `[0.9274, 0.9450]`, achieved Spec `0.9497`).
    - **Fair `L5` ablation & 3-seed / 3-architecture verification on dev cohorts ([reports/phase5_mit_upgrades_report.md](reports/phase5_mit_upgrades_report.md)):**
-     Giving `L5 Full FT` budget-matched `85/15` internal early stopping + 3-config LR/WD
-     grid + post-hoc `BCTS` significantly rescues `L5` calibration (`|CITL|` `-0.362` on
-     `Chapman`, `-0.642` on `Ningbo`, `p_holm = 0.012`; slope error down 3.0x to 6.8x),
-     yet 191x-smaller `L4 Arm S (+ BCTS)` still matches or outperforms Fair `L5 + BCTS`
-     on AUROC (`0.9914 to 0.9918` vs. `0.9905` on `Chapman`; `0.9941` vs. `0.9921` on
-     `Ningbo`) and calibration (`|Slope - 1| = 0.078` vs. `0.137`). Across 3 source seeds
-     (`42, 137, 2026`) and 3 architectures including compact `0.92M`-param 100%
-     `SSL-unseen` `InceptionTime1D`, `PTB-XL` source SD is `0.0002 to 0.0013` and
-     7-parameter `L2 BCTS (N = 256)` slashes `|CITL|` 3.3x to 11.7x universally across
-     every architecture.
+     Adding **post-hoc `BCTS`** on top of budget-matched `85/15` internal early
+     stopping + 3-config LR/WD grid significantly rescues `L5` calibration (`|CITL|`
+     `-0.362` on `Chapman`, `-0.642` on `Ningbo`, `p_holm = 0.012`; slope error down
+     3.0x to 6.8x; early stopping alone worsens `|CITL|`), yet 191x-smaller `L4 Arm S
+     (+ BCTS)` maintains AUROC parity (`0.9914 to 0.9918` vs. `0.9905` on `Chapman`,
+     `p_holm = 0.104`; `0.9941` vs. `0.9921` on `Ningbo` `K = 1`) and superior slope
+     calibration (`|Slope - 1| = 0.078` vs. `0.137`). Across 3 source seeds (`42, 137,
+     2026`) and 3 architectures including compact `0.92M`-param 100% `SSL-unseen`
+     `InceptionTime1D`, `PTB-XL` source SD is `0.0002 to 0.0013` and 7-parameter `L2
+     BCTS (N = 256)` slashes mean `|CITL|` 3.3x to 11.7x universally across every
+     architecture.
 2. **Mechanistic Separation of Label-Policy Shift vs. Signal Shift ([reports/phase1_report.md](reports/phase1_report.md), [reports/phase2_report.md](reports/phase2_report.md), [reports/phase3_report.md](reports/phase3_report.md)):**
    - Objective `wfdb.processing.xqrs` HR (validated on `4,995` `MIMIC-IV-ECG` subjects:
      Spearman `rho = 0.9806`, median AE `0.52 bpm`) proved a ~7 bpm `SB` threshold
@@ -76,15 +77,16 @@ storage validation.
      `AFL`), `1,576` `Ningbo` pediatric limb-only records with flat precordials,
      `G12EC` off-by-one `RECORDS` group files, and `aVF`/`aVL` swap in **5,000 / 5,000
      (100.0%)** `MIMIC-IV-ECG` records.
-   - Exploratory **Decision Curve Analysis** (`B = 1,000` cluster bootstrap 95% CIs)
-     shows zero-shot `JEPA L0` yields strictly lower Net Benefit than Treat-All on `SB`
-     at low thresholds (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat All =
-     0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`), immediately reversed above
-     Treat-All by 7-parameter `L2 BCTS` (`NB = 0.1419` `[0.1335, 0.1503]`) and
-     maximized by `L4 Arm S` (`NB = 0.1597` `[0.1511, 0.1679]` at `p_t = 0.05`,
-     declining to `0.1450` `[0.1361, 0.1532]` at `p_t = 0.50`), with exploratory
-     demographic subgroup fairness (`B = 1,000` 95% CIs) audited across sex and age
-     bands (`<50`, `50-69`, `>=70`).
+   - Exploratory **Decision Curve Analysis** (`B = 1,000` record-clustered bootstrap
+     95% CIs; `patient_id = record_id` on `Chapman` and `G12EC` where upstream patient
+     IDs are absent) shows zero-shot `JEPA L0` yields strictly lower Net Benefit than
+     Treat-All on `SB` at low thresholds (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]`
+     vs. `Treat All = 0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`), immediately
+     reversed above Treat-All by 7-parameter `L2 BCTS` (`NB = 0.1419` `[0.1335,
+     0.1503]`) and maximized by `L4 Arm S` (`NB = 0.1597` `[0.1511, 0.1679]` at
+     `p_t = 0.05`, declining to `0.1450` `[0.1361, 0.1532]` at `p_t = 0.50`), with
+     exploratory demographic subgroup fairness (`Macro-AUROC` 95% CIs; `|CITL|` point
+     estimates) audited across sex and age bands (`<50`, `50-69`, `>=70`).
 3. **Track B Standalone Storage Validation (`wfdb` v7 FLAC `516`, `MIT-LCP/wfdb-python#1090` merged; [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md)):**
    - **26,799 / 26,799 (100.0%)** measured bit-exact and mask-exact roundtrips with 100%
      compliant 2-file 12-lead splitting: `PTB-XL` **3.424x** (`4.70 bits/sample`,
@@ -95,12 +97,14 @@ storage validation.
      to `22.28 GB` lossless (95% bootstrap CI `[22.17, 22.39] GB`, `76.91%` savings
      `[76.80%, 77.02%]`, [track_b_mimic_projection_ci.md](reports/tables/track_b_mimic_projection_ci.md)).
    - **Multi-codec & cold-cache benchmark (`n = 2,000`, [track_b_codec_comparison_summary.md](reports/tables/track_b_codec_comparison_summary.md)):**
-     Legacy 12-bit `wfdb 212` overflows **`40.9%`** of `PTB-XL` records (`59.1%` exact;
-     `0.2%` overflow on `MIMIC`), whereas `wfdb_flac_516` achieves **`100.0%`** bit, mask,
-     and metadata exactness at `1.83x` smaller size than `zstd-3` on `PTB-XL` (`1.51x` on
-     `MIMIC`) with real **cold-cache (`POSIX_FADV_DONTNEED`)** read p50 `4.01 ms` / p99
-     `5.73 to 5.88 ms` (`~2.0 ms` two-file `wfdb` wrapper overhead vs. raw FLAC `1.84 to
-     1.98 ms`).
+     `40.9%` of `PTB-XL` records (`409 / 1,000`) and `0.2%` of `MIMIC` (`2 / 1,000`)
+     exceed legacy 12-bit signed `wfdb 212` range (`wfdb` safely rejects them with
+     `ValueError`, leaving `591` and `998` writable), whereas `wfdb_flac_516` achieves
+     **`100.0%`** bit, mask, and metadata exactness at `1.83x` smaller size than
+     `zstd-3` on `PTB-XL` (`1.51x` on `MIMIC`) with advisory **cold-cache
+     (`POSIX_FADV_DONTNEED`)** read p50 `4.01 ms` / p99 `5.73 to 5.88 ms` (`+0.35 to
+     +0.39 ms` over warm cache; ~`2.0 ms` end-to-end WFDB read pipeline difference vs.
+     raw `soundfile` FLAC `1.84 to 1.98 ms`).
 
 ## Repository Layout
 
@@ -117,7 +121,7 @@ storage validation.
 Local CPU environment (no PyTorch or CUDA required):
 
 ```sh
-uv sync --group dev
+uv sync --locked --group dev
 uv run ruff format --check .
 uv run ruff check .
 uv run python scripts/run_phase4_g12ec.py --check-gate-only
@@ -131,10 +135,12 @@ for exact Phase 0 to Phase 5 commands.
 ## Licenses & Non-Clinical Notice
 
 - Code: MIT License ([LICENSE](LICENSE)). No GPL-3.0 code copied.
-- Published model weights: 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` + upstream `ECG-JEPA`
-  pretrained strictly on CC BY 4.0 `ecg-arrhythmia 1.0.0` and `CODE-15%`).
-  `MIMIC-IV-ECG` (ODbL v1.0) is restricted strictly to storage benchmarks and
-  non-training diagnostics.
+- Model weights (pending public upload): 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` +
+  upstream `ECG-JEPA` pretrained strictly on CC BY 4.0 `ecg-arrhythmia 1.0.0` and
+  `CODE-15%`). Checkpoints are archived locally with verified SHA-256 digests in
+  [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md)
+  pending Hugging Face / Zenodo upload at public release. `MIMIC-IV-ECG` (ODbL v1.0)
+  is restricted strictly to storage benchmarks and non-training diagnostics.
 - **Non-Clinical Notice:** This software and its outputs are for research and
   engineering benchmarking only. It is not a medical device and must not be used for
   clinical diagnosis, triage, or patient care.

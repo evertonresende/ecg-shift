@@ -87,12 +87,15 @@ def _oof_iso_threshold_predictions(
     target_sens: float,
     n_folds: int = 5,
     seed: int = 42,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, bool]:
     """Compute leak-free out-of-fold binary predictions for iso-Spec/iso-Sens cutoffs.
 
     Each fold learns the threshold achieving ``target_spec`` / ``target_sens``
     strictly on the remaining ``n_folds - 1`` folds and applies that frozen
     threshold to the held-out fold, avoiding optimistic in-sample selection.
+    Note: this is a label-rich evaluation-set ROC diagnostic outside the
+    adaptation label budget ``N``. Returns ``(pred_spec, pred_sens, fallback_used)``
+    where ``fallback_used=True`` flags when ``k < 2`` forced an in-sample cutoff.
     """
     n = int(y.size)
     n_pos = int(np.sum(y == 1.0))
@@ -101,7 +104,7 @@ def _oof_iso_threshold_predictions(
     if k < 2:
         t_sp = _threshold_for_target_specificity(y, p, target_spec)
         t_se = _threshold_for_target_sensitivity(y, p, target_sens)
-        return (p >= t_sp), (p >= t_se)
+        return (p >= t_sp), (p >= t_se), True
 
     skf = StratifiedKFold(n_splits=k, shuffle=True, random_state=seed)
     pred_spec = np.zeros(n, dtype=bool)
@@ -112,7 +115,7 @@ def _oof_iso_threshold_predictions(
         t_se = _threshold_for_target_sensitivity(y[tr_idx], p[tr_idx], target_sens)
         pred_spec[va_idx] = p[va_idx] >= t_sp
         pred_sens[va_idx] = p[va_idx] >= t_se
-    return pred_spec, pred_sens
+    return pred_spec, pred_sens, False
 
 
 def _binary_counts_from_preds(y: np.ndarray, pred: np.ndarray) -> dict[str, float]:
@@ -169,7 +172,7 @@ def compute_operating_point_metrics(
         t_sens = _threshold_for_target_sensitivity(yc, pc, target_sens)
         at_sens = _binary_operating_counts(yc, pc, t_sens)
 
-        pred_spec_oof, pred_sens_oof = _oof_iso_threshold_predictions(
+        pred_spec_oof, pred_sens_oof, fallback_used = _oof_iso_threshold_predictions(
             yc,
             pc,
             target_spec=target_spec,
@@ -202,6 +205,8 @@ def compute_operating_point_metrics(
                 "ppv_at_spec95_oof": at_spec_oof["ppv"],
                 "spec_at_sens90_oof": at_sens_oof["specificity"],
                 "achieved_sens_at_90_oof": at_sens_oof["sensitivity"],
+                "oof_threshold_scope": "eval_5fold_oof_outside_N",
+                "oof_fallback_used": bool(fallback_used),
             }
         )
     return pd.DataFrame(rows)
@@ -635,6 +640,7 @@ def bootstrap_operating_alert_and_dca_cis(
         dca_macro_nb = np.zeros((n_boot, n_pts), dtype=np.float64)
         dca_macro_gain = np.zeros((n_boot, n_pts), dtype=np.float64)
         dca_macro_cnt = np.zeros((n_boot, n_pts), dtype=np.float64)
+        n_active_cls = 0
 
         for c_idx in range(n_cls):
             col_m = vm[:, c_idx]
@@ -645,9 +651,10 @@ def bootstrap_operating_alert_and_dca_cis(
             n_pos = int(np.sum(yc == 1.0))
             if n_pos == 0 or n_pos == yc.size:
                 continue
+            n_active_cls += 1
             Wc = W[:, col_m]
             pred_50_c = pc >= threshold
-            pred_sp_oof, pred_se_oof = _oof_iso_threshold_predictions(
+            pred_sp_oof, pred_se_oof, _ = _oof_iso_threshold_predictions(
                 yc,
                 pc,
                 target_spec=target_spec,
@@ -725,15 +732,22 @@ def bootstrap_operating_alert_and_dca_cis(
                     dca_nb_boot[fc][r_idx] = nb_m
                     dca_gain_boot[fc][r_idx] = nb_gain
 
+        # Require every active class to be finite so class composition stays fixed.
         for k in op_keys:
             op_boot[k][r_idx] = np.where(
-                op_cnt[k] > 0.0, op_acc[k] / np.maximum(op_cnt[k], 1.0), np.nan
+                (n_active_cls > 0) & (op_cnt[k] == float(n_active_cls)),
+                op_acc[k] / max(1.0, float(n_active_cls)),
+                np.nan,
             )
         dca_nb_boot["MACRO_6"][r_idx] = np.where(
-            dca_macro_cnt > 0.0, dca_macro_nb / np.maximum(dca_macro_cnt, 1.0), np.nan
+            (n_active_cls > 0) & (dca_macro_cnt == float(n_active_cls)),
+            dca_macro_nb / max(1.0, float(n_active_cls)),
+            np.nan,
         )
         dca_gain_boot["MACRO_6"][r_idx] = np.where(
-            dca_macro_cnt > 0.0, dca_macro_gain / np.maximum(dca_macro_cnt, 1.0), np.nan
+            (n_active_cls > 0) & (dca_macro_cnt == float(n_active_cls)),
+            dca_macro_gain / max(1.0, float(n_active_cls)),
+            np.nan,
         )
 
     op_cis = {k: _ci95_bounds(_nanmean_axis0(op_boot[k])) for k in op_keys}
@@ -758,15 +772,20 @@ def bootstrap_subgroup_fairness_cis(
     *,
     class_names: Sequence[str] = PRIMARY_CLASSES,
     min_group_size: int = 30,
-    n_bins: int = 15,
     chunk_size: int = 250,
 ) -> dict[str, dict[str, tuple[float, float]]]:
-    """Vectorized cohort-consistent 95% CIs for subgroup AUROC, |CITL|, and ECE."""
+    """Vectorized cohort-consistent 95% CIs for subgroup Macro-AUROC.
+
+    Percentile bootstrap CIs are computed strictly for Macro-AUROC (smooth
+    discrimination functional). Nonnegative convex calibration functionals
+    (|CITL|, ECE) incur systematic positive plug-in Jensen bias under
+    nonparametric resampling near zero and are therefore reported as point
+    estimates per stratum rather than invalid single-stratum percentile CIs.
+    """
     n_boot = int(g_counts.shape[0])
     n_reps = len(rep_items)
     n_cls = len(class_names)
 
-    # Discover all valid subgroup names present across replicates
     subgroups: list[str] = []
     for _, _, _, _, sg_labels in rep_items:
         arr = np.asarray([str(s) for s in sg_labels])
@@ -777,8 +796,6 @@ def bootstrap_subgroup_fairness_cis(
     out_cis: dict[str, dict[str, tuple[float, float]]] = {}
     for grp in subgroups:
         auc_rep = np.full((n_reps, n_boot), np.nan, dtype=np.float64)
-        citl_rep = np.full((n_reps, n_boot), np.nan, dtype=np.float64)
-        ece_rep = np.full((n_reps, n_boot), np.nan, dtype=np.float64)
 
         for r_idx, (eval_rids, y_raw, z_raw, m_raw, sg_labels) in enumerate(rep_items):
             y, z, vm = _validate_eval_arrays(y_raw, z_raw, class_names, m_raw)
@@ -787,7 +804,6 @@ def bootstrap_subgroup_fairness_cis(
             if int(np.sum(sel)) < min_group_size:
                 continue
             yg = y[sel]
-            zg = np.clip(z[sel], -20.0, 20.0)
             pg = sigmoid_stable(z[sel])
             vmg = vm[sel]
             rids_g = [str(r) for r, keep in zip(eval_rids, sel, strict=True) if keep]
@@ -796,10 +812,7 @@ def bootstrap_subgroup_fairness_cis(
 
             auc_sum = np.zeros(n_boot, dtype=np.float64)
             auc_cnt = np.zeros(n_boot, dtype=np.float64)
-            citl_sum = np.zeros(n_boot, dtype=np.float64)
-            citl_cnt = np.zeros(n_boot, dtype=np.float64)
-            ece_sum = np.zeros(n_boot, dtype=np.float64)
-            ece_cnt = np.zeros(n_boot, dtype=np.float64)
+            n_active_cls = 0
 
             for c_idx in range(n_cls):
                 cm = vmg[:, c_idx]
@@ -809,7 +822,7 @@ def bootstrap_subgroup_fairness_cis(
                 n_pos = int(np.sum(yc == 1.0))
                 if n_pos == 0 or n_pos == yc.size:
                     continue
-                zc = zg[cm, c_idx]
+                n_active_cls += 1
                 pc = pg[cm, c_idx]
                 order = np.argsort(-pc, kind="mergesort")
                 p_desc = pc[order]
@@ -818,7 +831,6 @@ def bootstrap_subgroup_fairness_cis(
                 tail_idx = np.concatenate(
                     [distinct, np.array([p_desc.size - 1], dtype=np.int64)]
                 )
-                bin_c = np.minimum((pc * n_bins).astype(np.int64), n_bins - 1)
                 Wc = Wg[:, cm]
 
                 for start in range(0, n_boot, chunk_size):
@@ -827,35 +839,19 @@ def bootstrap_subgroup_fairness_cis(
                     auc_v = _weighted_auroc_presorted_batch(
                         y_desc, tail_idx, W_ch[:, order]
                     )
-                    citl_v = np.abs(_weighted_citl_intercept_batch(yc, zc, W_ch))
-                    ece_v = _weighted_ece_batch(yc, pc, bin_c, W_ch, n_bins=n_bins)
-
                     ok_a = np.isfinite(auc_v)
                     auc_sum[start:end] += np.where(ok_a, auc_v, 0.0)
                     auc_cnt[start:end] += ok_a.astype(np.float64)
 
-                    ok_c = np.isfinite(citl_v)
-                    citl_sum[start:end] += np.where(ok_c, citl_v, 0.0)
-                    citl_cnt[start:end] += ok_c.astype(np.float64)
-
-                    ok_e = np.isfinite(ece_v)
-                    ece_sum[start:end] += np.where(ok_e, ece_v, 0.0)
-                    ece_cnt[start:end] += ok_e.astype(np.float64)
-
+            # Keep class composition strictly fixed across all valid bootstrap draws.
             auc_rep[r_idx] = np.where(
-                auc_cnt > 0.0, auc_sum / np.maximum(auc_cnt, 1.0), np.nan
-            )
-            citl_rep[r_idx] = np.where(
-                citl_cnt > 0.0, citl_sum / np.maximum(citl_cnt, 1.0), np.nan
-            )
-            ece_rep[r_idx] = np.where(
-                ece_cnt > 0.0, ece_sum / np.maximum(ece_cnt, 1.0), np.nan
+                (n_active_cls > 0) & (auc_cnt == float(n_active_cls)),
+                auc_sum / max(1.0, float(n_active_cls)),
+                np.nan,
             )
 
         out_cis[grp] = {
             "macro_auroc": _ci95_bounds(_nanmean_axis0(auc_rep)),
-            "macro_abs_citl": _ci95_bounds(_nanmean_axis0(citl_rep)),
-            "macro_ece": _ci95_bounds(_nanmean_axis0(ece_rep)),
         }
     return out_cis
 

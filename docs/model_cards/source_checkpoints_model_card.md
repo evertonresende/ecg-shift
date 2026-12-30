@@ -4,12 +4,16 @@
 > artifacts only. They are **not** medical devices and must **not** be used for
 > clinical diagnosis, triage, screening, or patient care.
 
-## 1. Model Details and Cryptographic Inventory (`S = 3` Seeds)
+## 1. Model Details, Distribution Status, and Cryptographic Inventory (`S = 3` Seeds)
 
 All checkpoints below were trained strictly on `PTB-XL 1.0.3` folds 1 to 8 (`n = 17,417`,
-early-stopped on fold 9 `n = 2,183`) and verified by SHA-256
+early-stopped on fold 9 `n = 2,183`) and verified locally by SHA-256
 ([phase2_checkpoints.md](../../reports/tables/phase2_checkpoints.md),
-[phase5b_multiseed_checkpoints.md](../../reports/tables/phase5b_multiseed_checkpoints.md)):
+[phase5b_multiseed_checkpoints.md](../../reports/tables/phase5b_multiseed_checkpoints.md)).
+**Distribution status:** checkpoint files are archived locally with verified SHA-256
+digests and are **pending public upload** (Hugging Face / Zenodo DOI download URLs
+will be added upon public release; full reproduction commands are in
+[data_availability_and_reproducibility.md](../data_availability_and_reproducibility.md)):
 
 | Artifact | Architecture (SSL Exposure) | Seed | Best Val AUROC | Params | SHA-256 |
 | :--- | :--- | ---: | ---: | ---: | :--- |
@@ -64,7 +68,8 @@ early-stopped on fold 9 `n = 2,183`) and verified by SHA-256
 1. **Zero-shot probability miscalibration under label-policy shift:** Source checkpoints
    trained on `PTB-XL` reflect `PTB-XL`'s ~50 bpm effective threshold for `SB`. Deploying
    uncalibrated `L0` probabilities at `p >= 0.5` on hospitals enforcing `< 60 bpm` misses
-   93.6% to 96.0% of `SB` cases in the 50 to 60 bpm zone.
+   **97.0% (`G12EC`) to 98.1% (`Chapman-Shaoxing`)** of `SB` cases inside the 50 to 60
+   bpm zone (accounting for **93.6% to 96.0%** of all zero-shot `SB` false negatives).
 2. **SSL exposure asymmetry:** `ECG-JEPA`'s upstream SSL backbone saw `ecg-arrhythmia 1.0.0`
    (`Chapman-Shaoxing` and `Ningbo`) during self-supervised pretraining. `G12EC` is strictly
    SSL-unseen and label-unseen; `XResNet1D101` and `InceptionTime1D` are 100% SSL-unseen

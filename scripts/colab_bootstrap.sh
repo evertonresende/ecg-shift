@@ -70,12 +70,22 @@ else
   uv pip install --python "${PYTHON_BIN}" -e "${REPO_DIR}[ml,cloud]" "gdown>=5.0" "pytest>=8"
 fi
 
-echo "[ecg-shift] Checking GPU availability..."
+echo "[ecg-shift] Checking GPU availability and recording installed package versions..."
 if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 else
   echo "[ecg-shift] WARNING: nvidia-smi not found (CPU runtime)."
 fi
+"${PYTHON_BIN}" -c '
+import importlib.metadata as md, platform
+pkgs = ("torch", "peft", "safetensors", "wfdb", "numpy", "scipy", "scikit-learn", "pandas", "zstandard")
+print("[ecg-shift] Runtime:", platform.python_version(), platform.platform())
+for p in pkgs:
+    try:
+        print(f"  {p}=={md.version(p)}")
+    except md.PackageNotFoundError:
+        print(f"  {p}==<not-installed>")
+'
 
 verify_checkpoint() {
   local ckpt_file="$1"

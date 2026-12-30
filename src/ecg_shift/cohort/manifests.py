@@ -174,6 +174,11 @@ def parse_wfdb_hea_manifest_row(
     resolved_subset = cohort_subset
     if resolved_subset is None:
         resolved_subset = classify_ecg_arrhythmia_subset(rec_name)
+    elif resolved_subset not in ("chapman_shaoxing", "ningbo", "g12ec"):
+        raise ValueError(
+            f"Unsupported cohort_subset {resolved_subset!r}; expected one of "
+            "('chapman_shaoxing', 'ningbo', 'g12ec')"
+        )
 
     meta: dict[str, str] = {}
     for comment in comments:

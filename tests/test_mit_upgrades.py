@@ -225,7 +225,10 @@ def test_wfdb_flac_metadata_fidelity_edge_cases_and_codec_benchmark(
         and "wfdb_16_gzip_l6" in codecs
     )
     assert codecs["wfdb_flac_516"].bit_exact and codecs["wfdb_flac_516"].metadata_exact
-    # Format 212 must flag lossy clipping when int16 exceeds [-2048, 2047]
+    # Raw soundfile FLAC-level rows do not roundtrip WFDB .hea metadata (metadata_exact=None).
+    assert codecs["flac_level_0.00"].bit_exact
+    assert codecs["flac_level_0.00"].metadata_exact is None
+    # Format 212 must flag lossy clipping / overflow rejection when int16 exceeds [-2048, 2047]
     assert not codecs["wfdb_212"].bit_exact
 
     # 2. >12 channels (16 channels -> 2 FLAC files of 8+8)
@@ -282,6 +285,46 @@ def test_wfdb_flac_metadata_fidelity_edge_cases_and_codec_benchmark(
     corrupt_dat.write_bytes(corrupt_dat.read_bytes()[:48])
     with pytest.raises((ValueError, RuntimeError, OSError)):
         wfdb.read_record(tmp_path / "rec12_flac", layout="uniform", kind="digital")
+
+    # 5. Negative tests for benchmark_record_storage_formats failure guards (F8):
+    # (a) 24-bit input overflowing int16 must report bit_exact=False & metadata_exact=None on flac_level
+    # and raise RuntimeError when format 16 baseline cannot represent >16-bit values.
+    with pytest.raises(RuntimeError, match="WFDB format 16 baseline output missing"):
+        benchmark_record_storage_formats(
+            src24, tmp_path / "bench24_fail", include_flac_levels=(0.0,)
+        )
+
+    # (b) Explicitly test fits_i16=False on flac_level when source exceeds int16 range
+    # by monkeypatching wfdb_16 write path via a 16-bit header + >16-bit digital array.
+    sig_overflow_test = rng.integers(
+        -40_000, 40_000, size=(n_frames, 4), dtype=np.int32
+    )
+    src24_small = tmp_path / "rec24_ovf"
+    wfdb.write_signals(
+        src24_small,
+        sig_overflow_test,
+        fs=250,
+        channel_names=["I", "II", "V1", "V2"],
+        units=["mV"] * 4,
+        formats="24",
+        adc_gain=[1000.0] * 4,
+        baseline=[0] * 4,
+        kind="digital",
+        missing="none",
+    )
+    # Create dummy _wfdb_16 baseline so benchmark exercises the flac_level >16-bit path
+    ovf_dir = tmp_path / "bench_ovf_flac"
+    ovf_dir.mkdir()
+    (ovf_dir / "rec24_ovf_wfdb_16.hea").write_text("rec24_ovf_wfdb_16 4 250 1000\n")
+    (ovf_dir / "rec24_ovf_wfdb_16.dat").write_bytes(b"\x00" * 16)
+    ovf_rows = {
+        r.codec: r
+        for r in benchmark_record_storage_formats(
+            src24_small, ovf_dir, include_flac_levels=(0.0,)
+        )
+    }
+    assert not ovf_rows["flac_level_0.00"].bit_exact
+    assert ovf_rows["flac_level_0.00"].metadata_exact is None
 
 
 def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> None:
@@ -458,6 +501,8 @@ def test_oof_operating_points_and_exact_weighted_bootstrap_cis() -> None:
     sex = ["Male" if i % 2 == 0 else "Female" for i in range(n)]
 
     op_df = compute_operating_point_metrics(y_mat, z_mat, mask=m_mat)
+    assert (op_df["oof_threshold_scope"] == "eval_5fold_oof_outside_N").all()
+    assert not bool(op_df["oof_fallback_used"].any())
     for col in (
         "sens_at_spec95_oof",
         "achieved_spec_at_95_oof",
@@ -468,6 +513,13 @@ def test_oof_operating_points_and_exact_weighted_bootstrap_cis() -> None:
         vals = op_df[col].to_numpy(dtype=np.float64)
         assert np.all(np.isfinite(vals))
         assert np.all((vals >= 0.0) & (vals <= 1.0))
+
+    # L2 negative check: k < 2 positives must explicitly flag oof_fallback_used=True
+    y_rare = np.zeros((20, 1), dtype=np.float64)
+    y_rare[0, 0] = 1.0
+    z_rare = np.linspace(-2.0, 2.0, 20, dtype=np.float64)[:, None]
+    op_rare = compute_operating_point_metrics(y_rare, z_rare, class_names=("AF",))
+    assert bool(op_rare["oof_fallback_used"].iloc[0]) is True
 
     rid_to_grp, g_counts = generate_cohort_cluster_bootstrap_weights(
         rids, full_groups=pids, n_boot=80, seed=42
@@ -496,6 +548,80 @@ def test_oof_operating_points_and_exact_weighted_bootstrap_cis() -> None:
     )
     assert set(sg_cis) == {"Male", "Female"}
     for grp in ("Male", "Female"):
-        for mk in ("macro_auroc", "macro_abs_citl", "macro_ece"):
-            lo, hi = sg_cis[grp][mk]
-            assert np.isfinite(lo) and np.isfinite(hi) and lo <= hi
+        assert set(sg_cis[grp]) == {"macro_auroc"}
+        lo, hi = sg_cis[grp]["macro_auroc"]
+        assert np.isfinite(lo) and np.isfinite(hi) and 0.0 <= lo <= hi <= 1.0
+
+
+def test_shard_sha_verification_and_manifest_validation(tmp_path: Path) -> None:
+    """Verify M6 shard SHA-256 checking in loader and L7 manifest/JS validations."""
+    import pandas as pd
+
+    from ecg_shift.cohort import (
+        classify_ecg_arrhythmia_subset,
+        parse_wfdb_hea_manifest_row,
+    )
+    from ecg_shift.constants import INDEPENDENT_8_LEADS
+    from ecg_shift.data.shards import write_packed_shard
+    from ecg_shift.training.source_trainer import load_cohort_shards_in_memory
+
+    # L7: invalid cohort_subset raises ValueError; JS > 45551 warns explicitly
+    hea_min = "JS00001 12 500 5000\n#Age: 50\n#Sex: Male\n#Dx: 426783006\n"
+    with pytest.raises(ValueError, match="Unsupported cohort_subset"):
+        parse_wfdb_hea_manifest_row(
+            hea_min,
+            rel_path="JS00001.hea",
+            cohort_subset="unknown_site",  # type: ignore[arg-type]
+        )
+    with pytest.warns(UserWarning, match="exceeds documented ecg-arrhythmia"):
+        assert classify_ecg_arrhythmia_subset("JS99999") == "ningbo"
+
+    # M6: load_cohort_shards_in_memory verifies shard_sha256 and rejects tampered shard
+    sdir = tmp_path / "shards"
+    sigs = np.ones((2, len(INDEPENDENT_8_LEADS), 2500), dtype=np.float32) * 0.25
+    meta = write_packed_shard(
+        sdir / "dev_shard_0000.npz",
+        sigs,
+        ["r0", "r1"],
+        fs=250,
+        lead_names=INDEPENDENT_8_LEADS,
+    )
+    idx_p = tmp_path / "idx.parquet"
+    man_p = tmp_path / "man.parquet"
+    pd.DataFrame(
+        [
+            {
+                "record_id": f"r{i}",
+                "signal_valid": True,
+                "qa_reason": "ok",
+                "shard_file": "dev_shard_0000.npz",
+                "shard_row": i,
+                "shard_sha256": meta.sha256,
+            }
+            for i in range(2)
+        ]
+    ).to_parquet(idx_p, index=False)
+    pd.DataFrame(
+        [
+            {
+                "record_id": f"r{i}",
+                "patient_id": f"r{i}",
+                "site": "Chapman-Shaoxing",
+                "split": "dev",
+                "age_years": 60.0,
+                "af_or_afl": 0,
+                **{c: 0 for c in PRIMARY_CLASSES},
+                **{f"mask_{c}": 1 for c in PRIMARY_CLASSES},
+            }
+            for i in range(2)
+        ]
+    ).to_parquet(man_p, index=False)
+
+    bundle = load_cohort_shards_in_memory(sdir, idx_p, man_p)
+    assert bundle.signals_f16.shape == (2, 8, 2500)
+
+    # Tamper expected hash -> must raise ValueError immediately
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        load_cohort_shards_in_memory(
+            sdir, idx_p, man_p, shard_hashes={"dev_shard_0000.npz": "0" * 64}
+        )

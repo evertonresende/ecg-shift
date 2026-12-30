@@ -496,6 +496,10 @@ def run_clinical_and_fairness_analyses(
     ]:
         z = _extract_logits(ptb_pred, pref)
         op_df = compute_operating_point_metrics(y_ptb, z, mask=m_ptb)
+        dca_ptb = compute_decision_curve(
+            y_ptb, z, mask=m_ptb, thresholds=dca_thresholds
+        )
+        burden_ptb = compute_multilabel_alert_burden(y_ptb, z, mask=m_ptb)
         b_res = bootstrap_operating_alert_and_dca_cis(
             [(ptb_rids, y_ptb, z, m_ptb)],
             ptb_rid_to_grp,
@@ -503,11 +507,15 @@ def run_clinical_and_fairness_analyses(
             dca_thresholds=dca_thresholds,
         )
         op_cis = b_res["operating"]  # type: ignore[assignment]
+        alert_cis = b_res["alert"]  # type: ignore[assignment]
+        dca_cis = b_res["dca"]  # type: ignore[assignment]
         op_rows.append(
             {
                 "cohort": "PTB-XL (test)",
                 "method": label,
                 "n_replicates": 1,
+                "oof_threshold_scope": "eval_5fold_oof_outside_N",
+                "oof_fallback_used": bool(op_df["oof_fallback_used"].any()),
                 **{
                     k: round(float(op_df[k].mean()), 4)
                     for k in [
@@ -544,6 +552,89 @@ def run_clinical_and_fairness_analyses(
                 ),
             }
         )
+        dca_ptb_macro = dca_ptb.groupby("threshold_pt", as_index=False)[
+            [
+                "net_benefit_model",
+                "net_benefit_treat_all",
+                "net_benefit_treat_none",
+                "net_benefit_gain_over_default",
+                "net_interventions_avoided_per_100",
+            ]
+        ].mean()
+        for _, drow in dca_ptb_macro.iterrows():
+            pt_r = round(float(drow["threshold_pt"]), 3)
+            nb_lo, nb_hi, gn_lo, gn_hi = dca_cis[("MACRO_6", pt_r)]
+            dca_rows.append(
+                {
+                    "cohort": "PTB-XL (test)",
+                    "method": label,
+                    "class": "MACRO_6",
+                    "threshold_pt": pt_r,
+                    "net_benefit_model": round(float(drow["net_benefit_model"]), 5),
+                    "net_benefit_ci95_low": round(nb_lo, 5),
+                    "net_benefit_ci95_high": round(nb_hi, 5),
+                    "net_benefit_treat_all": round(
+                        float(drow["net_benefit_treat_all"]), 5
+                    ),
+                    "net_benefit_gain_over_default": round(
+                        float(drow["net_benefit_gain_over_default"]), 5
+                    ),
+                    "nb_gain_ci95_low": round(gn_lo, 5),
+                    "nb_gain_ci95_high": round(gn_hi, 5),
+                    "net_interventions_avoided_per_100": round(
+                        float(drow["net_interventions_avoided_per_100"]), 2
+                    ),
+                }
+            )
+        for focus_cls in ("SB", "AF"):
+            dca_c = dca_ptb[dca_ptb["class"] == focus_cls]
+            for _, drow in dca_c.iterrows():
+                pt_r = round(float(drow["threshold_pt"]), 3)
+                nb_lo, nb_hi, gn_lo, gn_hi = dca_cis[(focus_cls, pt_r)]
+                dca_rows.append(
+                    {
+                        "cohort": "PTB-XL (test)",
+                        "method": label,
+                        "class": focus_cls,
+                        "threshold_pt": pt_r,
+                        "net_benefit_model": round(float(drow["net_benefit_model"]), 5),
+                        "net_benefit_ci95_low": round(nb_lo, 5),
+                        "net_benefit_ci95_high": round(nb_hi, 5),
+                        "net_benefit_treat_all": round(
+                            float(drow["net_benefit_treat_all"]), 5
+                        ),
+                        "net_benefit_gain_over_default": round(
+                            float(drow["net_benefit_gain_over_default"]), 5
+                        ),
+                        "nb_gain_ci95_low": round(gn_lo, 5),
+                        "nb_gain_ci95_high": round(gn_hi, 5),
+                        "net_interventions_avoided_per_100": round(
+                            float(drow["net_interventions_avoided_per_100"]), 2
+                        ),
+                    }
+                )
+        burden_rows.append(
+            {
+                "cohort": "PTB-XL (test)",
+                "method": label,
+                "n_replicates": 1,
+                **{k: round(float(v), 4) for k, v in burden_ptb.items()},
+                "alerts_per_ecg_ci95_low": round(
+                    alert_cis["mean_alerts_per_ecg"][0], 4
+                ),
+                "alerts_per_ecg_ci95_high": round(
+                    alert_cis["mean_alerts_per_ecg"][1], 4
+                ),
+                "far_all_neg_ci95_low": round(
+                    alert_cis["false_alert_rate_on_all_neg"][0], 4
+                ),
+                "far_all_neg_ci95_high": round(
+                    alert_cis["false_alert_rate_on_all_neg"][1], 4
+                ),
+                "exact_match_ci95_low": round(alert_cis["exact_match_rate"][0], 4),
+                "exact_match_ci95_high": round(alert_cis["exact_match_rate"][1], 4),
+            }
+        )
         for axis_name, grp_vals in [("sex", sex_ptb), ("age_band", age_ptb)]:
             sg = compute_subgroup_metrics(
                 y_ptb, z, grp_vals, subgroup_axis=axis_name, mask=m_ptb
@@ -557,8 +648,6 @@ def run_clinical_and_fairness_analyses(
                 g_key = str(srow["subgroup"])
                 c_map = sg_cis.get(g_key, {})
                 auc_ci = c_map.get("macro_auroc", (float("nan"), float("nan")))
-                citl_ci = c_map.get("macro_abs_citl", (float("nan"), float("nan")))
-                ece_ci = c_map.get("macro_ece", (float("nan"), float("nan")))
                 fair_rows.append(
                     {
                         "cohort": "PTB-XL (test)",
@@ -571,13 +660,9 @@ def run_clinical_and_fairness_analyses(
                         "macro_auroc_ci95_high": round(auc_ci[1], 4),
                         "macro_auprc": round(float(srow["macro_auprc"]), 4),
                         "macro_ece": round(float(srow["macro_ece"]), 4),
-                        "macro_ece_ci95_low": round(ece_ci[0], 4),
-                        "macro_ece_ci95_high": round(ece_ci[1], 4),
                         "macro_abs_citl": round(
                             float(srow["macro_abs_cal_intercept_citl"]), 4
                         ),
-                        "macro_abs_citl_ci95_low": round(citl_ci[0], 4),
-                        "macro_abs_citl_ci95_high": round(citl_ci[1], 4),
                         "macro_abs_slope_err": round(
                             float(srow["macro_abs_cal_slope_err"]), 4
                         ),
@@ -662,6 +747,8 @@ def run_clinical_and_fairness_analyses(
                     "cohort": cohort_name,
                     "method": label,
                     "n_replicates": len(active_reps),
+                    "oof_threshold_scope": "eval_5fold_oof_outside_N",
+                    "oof_fallback_used": bool(op_cat["oof_fallback_used"].any()),
                     **{
                         k: round(float(op_cat[k].mean()), 4)
                         for k in [
@@ -823,8 +910,6 @@ def run_clinical_and_fairness_analyses(
                     g_key = str(srow["subgroup"])
                     c_map = axis_ci_lookup.get(ax_key, {}).get(g_key, {})
                     auc_ci = c_map.get("macro_auroc", (float("nan"), float("nan")))
-                    citl_ci = c_map.get("macro_abs_citl", (float("nan"), float("nan")))
-                    ece_ci = c_map.get("macro_ece", (float("nan"), float("nan")))
                     fair_rows.append(
                         {
                             "cohort": cohort_name,
@@ -837,13 +922,9 @@ def run_clinical_and_fairness_analyses(
                             "macro_auroc_ci95_high": round(auc_ci[1], 4),
                             "macro_auprc": round(float(srow["macro_auprc"]), 4),
                             "macro_ece": round(float(srow["macro_ece"]), 4),
-                            "macro_ece_ci95_low": round(ece_ci[0], 4),
-                            "macro_ece_ci95_high": round(ece_ci[1], 4),
                             "macro_abs_citl": round(
                                 float(srow["macro_abs_cal_intercept_citl"]), 4
                             ),
-                            "macro_abs_citl_ci95_low": round(citl_ci[0], 4),
-                            "macro_abs_citl_ci95_high": round(citl_ci[1], 4),
                             "macro_abs_slope_err": round(
                                 float(srow["macro_abs_cal_slope_err"]), 4
                             ),
@@ -1030,6 +1111,11 @@ def write_enriched_audit_receipt(
     git_head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo_dir, text=True
     ).strip()
+    git_dirty = bool(
+        subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo_dir, text=True
+        ).strip()
+    )
     single_pass_runner_bytes = subprocess.check_output(
         ["git", "show", "6f28d7b:scripts/run_phase4_g12ec.py"], cwd=repo_dir
     )
@@ -1076,6 +1162,7 @@ def write_enriched_audit_receipt(
             ),
         },
         "git_head_at_addendum": git_head,
+        "generated_from_dirty_tree": git_dirty,
         "script_hashes_sha256": {
             "scripts/run_phase4_g12ec.py@6f28d7b_single_pass": single_pass_runner_sha,
             "scripts/run_phase4_g12ec.py": compute_file_sha256(

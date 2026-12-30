@@ -1,4 +1,10 @@
-"""Packed ECG waveform shard writer and reader for NVMe and Drive persistence."""
+"""Packed ECG waveform shard writer and reader for NVMe and Drive persistence.
+
+Note: Packed `.npz` shards default to IEEE-754 ``float16`` physical mV caches
+(lossy ~1e-3 mV quantization for compact ML training/evaluation staging),
+distinct from the bit-exact lossless int16 ``wfdb`` v7 FLAC 516 archival format
+validated in Track B.
+"""
 
 from __future__ import annotations
 
@@ -269,6 +275,7 @@ def pack_wfdb_records_to_shards(
                     "qa_reason": "ok",
                     "shard_file": shard_name,
                     "shard_row": row_idx,
+                    "shard_sha256": meta.sha256,
                 }
             )
         buf_signals.clear()

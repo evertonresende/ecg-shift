@@ -21,8 +21,8 @@ jobs:
       - name: Set up Python 3.11
         run: uv python install 3.11
 
-      - name: Sync lightweight CPU dev dependencies
-        run: uv sync --group dev
+      - name: Sync lightweight CPU dev dependencies (locked)
+        run: uv sync --locked --group dev
 
       - name: Check formatting (ruff format)
         run: uv run ruff format --check .

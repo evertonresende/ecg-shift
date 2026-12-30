@@ -63,54 +63,65 @@ Full summary, tail, stratified, and bootstrap projection tables:
 ## 3. Multi-Codec Comparison and Cold-Cache (`POSIX_FADV_DONTNEED`) Latency
 
 To benchmark `wfdb_flac_516` against alternative archival and streaming formats under
-identical hardware and explicit OS page-cache eviction (`os.posix_fadvise(...,
-POSIX_FADV_DONTNEED)`), Experiment 5C evaluated eight codec configurations across `1,000`
-`PTB-XL` and `1,000` `MIMIC-IV-ECG` clinical 12-lead records (`seed = 42`, 8 `spawn`
-workers; full table in
+identical hardware and OS page-cache eviction (`os.posix_fadvise(...,
+POSIX_FADV_DONTNEED)` advisory hint, 1 cold read per record on local NVMe), Experiment
+5C evaluated eight codec configurations across `1,000` `PTB-XL` and `1,000`
+`MIMIC-IV-ECG` clinical 12-lead records (`seed = 42`, 8 `spawn` workers; full table in
 [track_b_codec_comparison_summary.md](tables/track_b_codec_comparison_summary.md)):
 
 ![Track B Multi-Codec and Cold-Cache Comparison](figures/track_b_codec_comparison.png)
 
-| Dataset | Codec | Bit/Mask Exact | Metadata Exact | Overall Ratio | Bits/Sample | Write p50 (ms) | Warm Read p50 (ms) | Cold Read p50 (ms) | Cold Read p99 (ms) |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `PTB-XL` (`n = 1,000`) | `wfdb_16` | 100.0% | 100.0% | 0.9991x | 16.095 | 3.48 | 1.44 | 1.89 | 2.86 |
-| `PTB-XL` (`n = 1,000`) | `wfdb_212` | **59.1%** | 59.1% | 1.3292x | 12.099 | 3.66 | 2.08 | 2.52 | 3.66 |
-| `PTB-XL` (`n = 1,000`) | `wfdb_16_gzip_l6` | 100.0% | 100.0% | 1.8250x | 8.811 | 7.80 | 0.94 | 1.13 | 1.63 |
-| `PTB-XL` (`n = 1,000`) | `wfdb_16_zstd_l3` | 100.0% | 100.0% | 1.8620x | 8.637 | 1.14 | 0.25 | 0.43 | 0.73 |
-| `PTB-XL` (`n = 1,000`) | **`wfdb_flac_516`** | **100.0%** | **100.0%** | **3.4033x** | **4.725** | **16.70** | **3.62** | **4.01** | **5.88** |
-| `PTB-XL` (`n = 1,000`) | `flac_level_0.00` | 100.0% | 100.0% | 3.3623x | 4.783 | 12.68 | 1.69 | 1.91 | 2.91 |
-| `PTB-XL` (`n = 1,000`) | `flac_level_0.50` | 100.0% | 100.0% | 3.3153x | 4.851 | 13.17 | 1.81 | 1.98 | 3.31 |
-| `PTB-XL` (`n = 1,000`) | `flac_level_1.00` | 100.0% | 100.0% | 3.5059x | 4.587 | 14.14 | 1.83 | 1.98 | 3.14 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `wfdb_16` | 100.0% | 100.0% | 0.9991x | 16.098 | 3.54 | 1.51 | 1.88 | 2.89 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `wfdb_212` | 99.8% | 99.8% | 1.3291x | 12.101 | 3.69 | 2.28 | 2.66 | 3.87 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `wfdb_16_gzip_l6` | 100.0% | 100.0% | 2.7606x | 5.826 | 9.82 | 0.77 | 0.94 | 1.45 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `wfdb_16_zstd_l3` | 100.0% | 100.0% | 2.8401x | 5.663 | 1.15 | 0.25 | 0.40 | 0.70 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | **`wfdb_flac_516`** | **100.0%** | **100.0%** | **4.2848x** | **3.754** | **15.04** | **3.66** | **4.01** | **5.73** |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `flac_level_0.00` | 100.0% | 100.0% | 4.2748x | 3.762 | 11.14 | 1.66 | 1.84 | 2.92 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `flac_level_0.50` | 100.0% | 100.0% | 4.2405x | 3.793 | 11.73 | 1.79 | 1.91 | 3.08 |
-| `MIMIC-IV-ECG` (`n = 1,000`) | `flac_level_1.00` | 100.0% | 100.0% | 4.3489x | 3.698 | 12.20 | 1.81 | 1.92 | 3.11 |
+| Dataset | Codec | Valid Written (`n / 1,000`) | Bit/Mask Exact | Metadata Exact | Overall Ratio | Bits/Sample | Write p50 (ms) | Warm Read p50 (ms) | Cold Read p50 (ms) | Cold Read p99 (ms) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `PTB-XL` | `wfdb_16` | 1,000 | 100.0% | 100.0% | 0.9991x | 16.095 | 3.48 | 1.44 | 1.89 | 2.86 |
+| `PTB-XL` | `wfdb_212` | **591** | **59.1%** | 59.1% | 1.3292x | 12.099 | 3.66 | 2.08 | 2.52 | 3.66 |
+| `PTB-XL` | `wfdb_16_gzip_l6` | 1,000 | 100.0% | 100.0% | 1.8250x | 8.811 | 7.80 | 0.94 | 1.13 | 1.63 |
+| `PTB-XL` | `wfdb_16_zstd_l3` | 1,000 | 100.0% | 100.0% | 1.8620x | 8.637 | 1.14 | 0.25 | 0.43 | 0.73 |
+| `PTB-XL` | **`wfdb_flac_516`** | **1,000** | **100.0%** | **100.0%** | **3.4033x** | **4.725** | **16.70** | **3.62** | **4.01** | **5.88** |
+| `PTB-XL` | `flac_level_0.00` | 1,000 | 100.0% | N/A | 3.3623x | 4.783 | 12.68 | 1.69 | 1.91 | 2.91 |
+| `PTB-XL` | `flac_level_0.50` | 1,000 | 100.0% | N/A | 3.3153x | 4.851 | 13.17 | 1.81 | 1.98 | 3.31 |
+| `PTB-XL` | `flac_level_1.00` | 1,000 | 100.0% | N/A | 3.5059x | 4.587 | 14.14 | 1.83 | 1.98 | 3.14 |
+| `MIMIC-IV-ECG` | `wfdb_16` | 1,000 | 100.0% | 100.0% | 0.9991x | 16.098 | 3.54 | 1.51 | 1.88 | 2.89 |
+| `MIMIC-IV-ECG` | `wfdb_212` | **998** | 99.8% | 99.8% | 1.3291x | 12.101 | 3.69 | 2.28 | 2.66 | 3.87 |
+| `MIMIC-IV-ECG` | `wfdb_16_gzip_l6` | 1,000 | 100.0% | 100.0% | 2.7606x | 5.826 | 9.82 | 0.77 | 0.94 | 1.45 |
+| `MIMIC-IV-ECG` | `wfdb_16_zstd_l3` | 1,000 | 100.0% | 100.0% | 2.8401x | 5.663 | 1.15 | 0.25 | 0.40 | 0.70 |
+| `MIMIC-IV-ECG` | **`wfdb_flac_516`** | **1,000** | **100.0%** | **100.0%** | **4.2848x** | **3.754** | **15.04** | **3.66** | **4.01** | **5.73** |
+| `MIMIC-IV-ECG` | `flac_level_0.00` | 1,000 | 100.0% | N/A | 4.2748x | 3.762 | 11.14 | 1.66 | 1.84 | 2.92 |
+| `MIMIC-IV-ECG` | `flac_level_0.50` | 1,000 | 100.0% | N/A | 4.2405x | 3.793 | 11.73 | 1.79 | 1.91 | 3.08 |
+| `MIMIC-IV-ECG` | `flac_level_1.00` | 1,000 | 100.0% | N/A | 4.3489x | 3.698 | 12.20 | 1.81 | 1.92 | 3.11 |
+
+Note: `wfdb_212` ratio and latency columns summarize only the `591 / 1,000` (`PTB-XL`)
+and `998 / 1,000` (`MIMIC-IV-ECG`) records whose sample amplitudes fit within 12-bit
+signed range (`[-2048, +2047]`). Raw `flac_level_*` rows encode/decode raw 16-bit
+arrays via `soundfile` without writing or reading a WFDB `.hea` file, so `Metadata
+Exact` is `N/A`.
 
 Four concrete engineering conclusions follow directly from this table:
 
-1. **Legacy 12-bit `wfdb 212` is unsafe for high-gain clinical archives:** `40.9%` of
-   `PTB-XL` records (`1000 ADU/mV`) and `0.2%` of `MIMIC-IV-ECG` records (`200 ADU/mV`)
-   overflow the 12-bit signed integer range (`[-2048, +2047]`), silently breaking
-   lossless storage while yielding only `1.33x` size reduction.
+1. **Legacy 12-bit `wfdb 212` cannot store high-gain clinical archives:** `40.9%` of
+   `PTB-XL` records (`409 / 1,000` at `1000 ADU/mV`) and `0.2%` of `MIMIC-IV-ECG`
+   records (`2 / 1,000` at `200 ADU/mV`) exceed the 12-bit signed range
+   (`[-2048, +2047]`). `wfdb.write_record(..., formats="212")` safely catches this
+   overflow by raising `ValueError` and refusing to write corrupt files, making format
+   `212` unusable on `40.9%` of `PTB-XL` while yielding only `1.33x` size reduction on
+   the `591` records that do fit.
 2. **FLAC linear predictive coding dominates general-purpose compressors:** `wfdb_flac_516`
    produces files **`1.83x` smaller than `zstd-3`** and **`1.86x` smaller than `gzip-6`**
    on `PTB-XL` (`1.51x` and `1.55x` smaller on `MIMIC-IV-ECG`) because linear predictive
    coding exploits smooth physiological ECG autocorrelation that byte-oriented LZ77/FSE
    codecs miss.
-3. **Cold-cache decoding remains sub-6 ms at p99:** Evicting OS page cache with
-   `POSIX_FADV_DONTNEED` adds only `+0.35 to +0.39 ms` to `wfdb_flac_516` median read
-   time (`3.62 -> 4.01 ms` on `PTB-XL`; `3.66 -> 4.01 ms` on `MIMIC-IV-ECG`, cold p99
-   `5.73 to 5.88 ms`).
-4. **Two-file `wfdb` wrapper overhead is cleanly isolated:** Raw `soundfile` FLAC decode
-   takes `1.84 to 1.98 ms` cold p50 across compression levels `0.0` to `1.0`, showing
-   that roughly **`2.0 ms`** of `wfdb_flac_516`'s `4.01 ms` cold read latency comes from
-   two-file `wfdb` header parsing and Python dispatch rather than libFLAC decoding.
-   Increasing FLAC compression level to `1.0` adds only `~1.0 to 1.5 ms` write cost for
-   an extra `+0.06x to +0.10x` ratio at identical cold decode speed.
+3. **Cold-cache decoding remains sub-6 ms at p99:** Issuing the advisory OS page-cache
+   eviction hint `POSIX_FADV_DONTNEED` before each single-pass read adds `+0.35 ms`
+   (`MIMIC-IV-ECG`: `3.66 -> 4.01 ms`) to `+0.39 ms` (`PTB-XL`: `3.62 -> 4.01 ms`) to
+   `wfdb_flac_516` median read time (cold p99 `5.73 to 5.88 ms`).
+4. **End-to-end WFDB read pipeline vs. raw `soundfile` decode:** End-to-end
+   `wfdb.read_record` (`4.01 ms` cold p50) takes ~`2.0 ms` longer than raw `soundfile`
+   FLAC array decoding (`1.84 to 1.98 ms` cold p50 across compression levels `0.0` to
+   `1.0`), reflecting full WFDB `.hea` parsing, metadata object construction, multi-file
+   channel assembly, and Python wrapper dispatch rather than libFLAC decode alone.
+   Increasing raw FLAC compression level from `0.0` to `1.0` adds `1.06 to 1.46 ms`
+   write cost for `+0.07x` (`MIMIC`: `4.2748x -> 4.3489x`) to `+0.14x` (`PTB-XL`:
+   `3.3623x -> 3.5059x`) extra compression ratio at nearly unchanged cold decode speed.
 
 ## 4. Signal-Processing Drivers of Lossless Compression Ratio
 

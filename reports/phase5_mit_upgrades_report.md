@@ -27,9 +27,12 @@ To test this directly without breaking budget parity, Experiment 5A partitions e
 target adaptation pool (`N = pool`, `5,116` on `Chapman-Shaoxing` `K = 3`, `16,664` on
 `Ningbo` `K = 1`) internally into `85%` training / `15%` validation strictly inside the
 same `LabelBudgetLedger` (`n_labels_spent == pool_n`, zero leakage from held-out
-`eval_ids`), sweeps a 3-configuration LR/weight-decay grid with early stopping on the
-internal `15%` validation slice, and fits 7-parameter post-hoc `BCTS` on that same
-internal validation slice.
+`eval_ids`), sweeps a 3-configuration LR/weight-decay grid (12 to 20 epochs) with early
+stopping on the internal `15%` validation slice, and fits 7-parameter post-hoc `BCTS`
+on that same `15%` internal validation slice (note: reusing the ES validation split for
+`BCTS` keeps total spent labels strictly equal to `pool_n`; `L5` intentionally receives
+a larger hyperparameter search budget of 3 configs x 12 to 20 epochs vs. 1 config x 10
+epochs for `L4` so any remaining `L4` parity is conservative against `L5`).
 
 ![Budget-Matched Fair L5 Full FT Ablation on Chapman-Shaoxing](figures/phase5a_fair_l5_ablation.png)
 
@@ -62,30 +65,35 @@ seeds (`42, 137, 2026`, `rep = 0`), explaining minor point-estimate differences 
 
 ### Key Conclusions from Experiment 5A
 
-1. **Internal ES + LR/WD Sweep + `BCTS` genuinely rescues `L5` calibration (but not `L5` discrimination over `L4`):**
-   Adding internal `85/15` early stopping (`best ep = 6/7/6` on `Chapman`, `ep = 3` on
-   `Ningbo`, consistent `BCTS` temperature `T = 1.53 to 1.80` on `Chapman` and `1.30`
-   on `Ningbo`) slashes `L5` `|CITL|` significantly on both cohorts (`-0.3616`, 95% CI
+1. **Post-hoc `BCTS` (not early stopping + LR/WD sweep alone) rescues `L5` calibration:**
+   On `Chapman-Shaoxing`, `85/15` early stopping + LR/WD grid *without* `BCTS`
+   (`L5_fair_es` raw) actually worsens `|CITL|` relative to fixed-schedule `L5`
+   (`0.6821 -> 0.8140`, `|Slope - 1| = 0.4316`). Adding 7-parameter post-hoc `BCTS`
+   (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`) drives the entire calibration
+   rescue, slashing `L5` `|CITL|` significantly on both cohorts (`-0.3616`, 95% CI
    `[-0.5739, -0.1985]`, `p_holm = 0.012` on `Chapman`; `-0.6425`, CI `[-0.9427,
-   -0.4294]`, `p_holm = 0.012` on `Ningbo`) and reduces slope error 3.0x to 6.8x
+   -0.4294]`, `p_holm = 0.012` on `Ningbo`) and reducing slope error 3.0x to 6.8x
    (`0.415 -> 0.137` and `0.488 -> 0.071`).
-2. **Even against Fair `L5 + BCTS`, 191x-smaller `L4 Arm S` retains an edge or parity:**
-   On `Chapman-Shaoxing`, `ecg_jepa_L4_arm_S_fixed` (`0.9918`) exceeds `L5_fair_es_bcts`
-   (`0.9905`, `delta = +0.0013`, 95% CI `[+0.0002, +0.0025]`, unadjusted `p = 0.026`,
-   `p_holm = 0.104`), while `L4_arm_S_es_bcts` achieves `0.9914` AUROC, lower `|CITL|`
+2. **Even against this generously tuned `L5 + BCTS`, 191x-smaller `L4 Arm S` maintains AUROC parity and superior slope calibration:**
+   On `Chapman-Shaoxing`, `ecg_jepa_L4_arm_S_fixed` (`0.9918`) matches/slightly leads
+   `L5_fair_es_bcts` (`0.9905`; `delta = +0.0013`, unadjusted 95% CI `[+0.0002,
+   +0.0025]`, `p_raw = 0.026`, **non-significant after Holm correction `p_holm =
+   0.104`**), while `L4_arm_S_es_bcts` achieves `0.9914` AUROC, lower `|CITL|`
    (`0.2890` vs. `0.3205`), and the lowest slope error (`0.0782` vs. `0.1366`), with
-   IEEE-754 `fp32` merge parity `<= 7.63e-06`. On `Ningbo`, `L4_arm_S_es_bcts` reaches
-   `0.9941` vs. `L5_fair_es_bcts` `0.9921` (`delta = +0.0020`, CI `[-0.0005, +0.0056]`).
+   IEEE-754 `fp32` merge parity `<= 7.63e-06`. On `Ningbo` (`K = 1` single draw, no
+   replicate SD), `L4_arm_S_es_bcts` reaches `0.9941` vs. `L5_fair_es_bcts` `0.9921`
+   (`delta = +0.0020`, CI `[-0.0005, +0.0056]`, `p_holm = 0.440`).
 3. **Clarifying when `L4` beats frozen `L3` vs. when `L3` suffices:**
    On `Chapman-Shaoxing` (where upstream `LAFB/LPFB -> LBBB` taxonomy collapse demands
    representation shift), `L3 Linear` trails `L5_fair_es_bcts` by `-0.0043` AUROC
    (`p_holm = 0.012`) and `L4` by `-0.0055`, demonstrating a real representation-shift
-   gain from LoRA. On `Ningbo` (cleaner 5-class taxonomy), `L3` (`0.9922`) matches
-   `L5_fair_es_bcts` (`0.9921`, `p_holm = 1.0`).
-4. **High-budget SSL-unseen CNN ceiling:**
-   At `N = 16,664` on `Ningbo`, clean-room 100% SSL-unseen `XResNet1D101` with Fair
-   ES+BCTS reaches **`0.9942` AUROC** and **`|CITL| = 0.1964`**, matching SSL-pretrained
-   `ECG-JEPA L4` (`0.9941`) once abundant target labels are available.
+   gain from LoRA. On `Ningbo` (cleaner 5-class taxonomy, `K = 1`), `L3` (`0.9922`)
+   matches `L5_fair_es_bcts` (`0.9921`, `p_holm = 1.0`).
+4. **High-budget SSL-unseen CNN ceiling (`Ningbo`, `K = 1`):**
+   On the single `N = 16,664` `Ningbo` draw (`K = 1`, point estimate without replicate
+   variance), clean-room 100% SSL-unseen `XResNet1D101` with Fair ES+BCTS reaches
+   **`0.9942` AUROC** and **`|CITL| = 0.1964`**, comparable to SSL-pretrained
+   `ECG-JEPA L4` (`0.9941`) when abundant target labels are available.
 
 ---
 
@@ -139,14 +147,15 @@ Full tables: [phase5b_multiseed_checkpoints.md](tables/phase5b_multiseed_checkpo
    variance on `PTB-XL` fold 10 is tiny (`SD = 0.0002` for `ECG-JEPA`, `0.0005` for
    `XResNet1D101`, `0.0013` for `InceptionTime1D`), confirming that Phase 2 to Phase 4
    rankings are reproducible across independent initializations.
-2. **Calibration collapse and 7-parameter `L2 BCTS` rescue are architecture-invariant:**
+2. **Mean calibration collapse and 7-parameter `L2 BCTS` rescue are architecture-invariant:**
    Every architecture, including compact 0.92M-parameter 100% SSL-unseen
    `InceptionTime1D`, suffers severe zero-shot calibration failure (`|CITL| = 1.67 to
-   2.39`), fails to recover under label-free `L1` (`EM` / `AdaBN`), and recovers
-   **3.3x to 11.7x** under 7-parameter `L2 BCTS` at `N = 256` while simultaneously
-   reducing cross-seed calibration SD by **1.1x to 15x** overall (**2.6x to 15x** on
-   `Chapman-Shaoxing`; **1.10x** `ECG-JEPA`, **1.47x** `InceptionTime1D`, and **15.1x**
-   `XResNet1D101` on `Ningbo`).
+   2.39`), fails to recover under label-free `L1` (`EM` / `AdaBN`), and cuts mean
+   `|CITL|` **3.3x to 11.7x** under 7-parameter `L2 BCTS` at `N = 256` across all 3
+   seeds. Descriptively, cross-seed `|CITL|` SD was smaller after `BCTS` (`2.6x to 15x`
+   on `Chapman-Shaoxing`; `1.10x`, `1.47x`, and `15.1x` on `Ningbo`), though with
+   `S = 3` seeds (`df = 2`, `F(2,2)` variance ratio uncertainty ~39x) cross-seed SD
+   reduction is descriptive only and not statistically distinguishable from `1.0`.
 3. **Quantifying the SSL-seen vs. SSL-unseen transfer gap directly:**
    On `Ningbo` (SSL-seen for `ECG-JEPA`), `ECG-JEPA L0` starts `+0.0108` AUROC ahead of
    SSL-unseen `XResNet1D101` (`0.9867` vs. `0.9759`) and `+0.0116` ahead of

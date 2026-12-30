@@ -6,9 +6,13 @@ cannot silently fall into known cross-hospital label-policy traps:
 1. PTB-XL rhythm SCP codes (SR, SBRAD, STACH, AFIB, AFLT) carry likelihood 0.0
    by convention ("not scored", not negative) and must be parsed by key
    presence rather than likelihood > 0.
-2. SNOMED-CT bundle branch blocks follow PhysioNet Challenge 2021 equivalence:
-   {164909002, 733534002} -> LBBB and {59118001, 713427006} -> RBBB, while
-   keeping IRBBB (713426002) and ILBBB (251120003) as separate audit columns.
+2. SNOMED-CT bundle branch blocks follow PhysioNet/CinC Challenge 2021
+   dx_mapping_scored equivalence pairs: {164909002 (LBBB), 733534002 (Complete
+   LBBB)} -> LBBB and {59118001 (RBBB), 713427006 (Complete RBBB)} -> RBBB,
+   while keeping IRBBB (713426002) and ILBBB (251120003) as separate audit
+   columns. Note: in ecg-arrhythmia 1.0.0 Chapman-Shaoxing, upstream
+   ConditionNames_SNOMED-CT.csv erroneously maps LAFB/LPFB onto 164909002
+   (audited in Phase 2).
 3. In PhysioNet ecg-arrhythmia 1.0.0, Ningbo records (JS10647..JS45551) have
    0 AF (164889003) labels and 7,615 AFL (164890007) labels. AF must be
    masked (label=None, mask=False) on Ningbo rather than treated as negative,
@@ -21,6 +25,7 @@ import ast
 import math
 import numbers
 import re
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -33,6 +38,7 @@ from ecg_shift.constants import DESCRIPTIVE_CLASSES, PRIMARY_CLASSES
 CohortSubset = Literal["ptbxl", "chapman_shaoxing", "ningbo", "g12ec"]
 
 CHAPMAN_SHAOXING_MAX_JS_ID: int = 10646
+NINGBO_MAX_JS_ID: int = 45551
 _JS_RECORD_RE = re.compile(r"(?:^|/)JS(\d+)(?:\.[A-Za-z0-9]+)?$")
 _TOP_CODED_AGE_STRINGS: frozenset[str] = frozenset({">89", ">=90", "90+"})
 MAX_PLAUSIBLE_HUMAN_AGE: float = 120.0
@@ -177,6 +183,13 @@ def classify_ecg_arrhythmia_subset(
     js_id = int(match.group(1))
     if js_id < 1:
         raise ValueError(f"Invalid JS record number in {record_name!r}")
+    if js_id > NINGBO_MAX_JS_ID:
+        warnings.warn(
+            f"JS record ID {js_id} exceeds documented ecg-arrhythmia 1.0.0 "
+            f"Ningbo upper bound ({NINGBO_MAX_JS_ID}); classifying as 'ningbo'.",
+            UserWarning,
+            stacklevel=2,
+        )
     return "chapman_shaoxing" if js_id <= CHAPMAN_SHAOXING_MAX_JS_ID else "ningbo"
 
 
