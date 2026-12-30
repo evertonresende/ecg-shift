@@ -14,6 +14,7 @@ from ecg_shift.evaluation import (
     plot_adaptation_ladder,
     plot_decision_curves,
     plot_fair_l5_ablation,
+    plot_multiseed_3arch_summary,
     plot_reliability_grid,
     plot_subgroup_fairness,
     plot_track_b_codec_comparison,
@@ -156,6 +157,14 @@ def main() -> None:
             p5a_df,
             figs / "phase5a_fair_l5_ablation.png",
             cohort="Chapman-Shaoxing",
+        )
+
+    p5b_p = tables / "phase5b_multiseed_summary.csv"
+    if p5b_p.is_file():
+        p5b_df = pd.read_csv(p5b_p)
+        plot_multiseed_3arch_summary(
+            p5b_df,
+            figs / "phase5b_multiseed_3arch.png",
         )
 
     tb_p = tables / "track_b_codec_comparison_summary.csv"

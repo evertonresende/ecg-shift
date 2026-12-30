@@ -1,0 +1,37 @@
+eval_cohort,model_family,method,budget,n_seeds,macro_auroc_mean,macro_auroc_sd,macro_auprc_mean,macro_brier_mean,macro_ece_mean,macro_abs_citl_mean,macro_abs_citl_sd,macro_abs_slope_err_mean,ningbo_af_or_afl_auroc_mean
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L0,0,3,0.9613,0.0037,0.8033,0.0661,0.0671,1.8268,0.5966,0.4427,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L1_em,0,3,0.9613,0.0037,0.8033,0.0595,0.0664,3.0477,0.9937,0.4426,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L2_bcts,256,3,0.9613,0.0037,0.8033,0.0222,0.0241,0.5599,0.0397,0.3831,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L3_linear,1024,3,0.9777,0.0021,0.8456,0.0129,0.0084,0.1436,0.0398,0.224,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L3_linear,256,3,0.9624,0.0053,0.8185,0.0158,0.0139,0.7403,0.1131,0.3284,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L3_linear,pool,3,0.9877,0.0019,0.8754,0.0109,0.0059,0.1983,0.0163,0.1314,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L4_arm_S,1024,3,0.9755,0.001,0.8469,0.0123,0.0069,0.371,0.0589,0.1435,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L4_arm_S,256,3,0.9634,0.0066,0.8326,0.0144,0.0111,0.5593,0.0626,0.2876,
+Chapman-Shaoxing,ecg_jepa,ecg_jepa_L4_arm_S,pool,3,0.9907,0.0033,0.8891,0.0096,0.0057,0.3032,0.0485,0.1621,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L0,0,3,0.9591,0.0068,0.7667,0.064,0.0646,2.1993,0.2452,0.3275,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L1_adabn,0,3,0.9575,0.0064,0.7608,0.0716,0.0715,2.3225,0.1875,0.3456,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L1_em,0,3,0.9591,0.0068,0.7667,0.0488,0.0528,2.3837,0.0992,0.3276,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L2_bcts,256,3,0.9591,0.0068,0.7667,0.0261,0.0155,0.4212,0.0957,0.3193,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L3_linear,1024,3,0.9734,0.0054,0.8227,0.0181,0.009,0.1384,0.029,0.2225,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L3_linear,256,3,0.9625,0.0104,0.8023,0.0215,0.0143,0.5983,0.0295,0.3387,
+Chapman-Shaoxing,inceptiontime1d,inceptiontime1d_L3_linear,pool,3,0.9839,0.0023,0.847,0.0161,0.0069,0.1685,0.0111,0.131,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L0,0,3,0.9615,0.0042,0.7858,0.0694,0.0707,2.3867,0.7896,0.2435,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L1_adabn,0,3,0.9593,0.0046,0.7793,0.0754,0.0767,2.5588,0.3493,0.271,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L1_em,0,3,0.9615,0.0042,0.7858,0.066,0.0684,3.8261,1.916,0.244,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L2_bcts,256,3,0.9615,0.0042,0.7858,0.024,0.0166,0.4525,0.0596,0.2748,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L3_linear,1024,3,0.9695,0.0046,0.8255,0.0153,0.0083,0.2257,0.0604,0.2501,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L3_linear,256,3,0.9623,0.0021,0.8095,0.0182,0.0127,0.8739,0.0994,0.3366,
+Chapman-Shaoxing,xresnet1d101,xresnet1d101_L3_linear,pool,3,0.9796,0.0026,0.8518,0.0134,0.0059,0.1907,0.0374,0.1261,
+Ningbo,ecg_jepa,ecg_jepa_L0,0,3,0.9867,0.0036,0.8479,0.0708,0.0736,1.6704,0.1527,0.3742,0.9781
+Ningbo,ecg_jepa,ecg_jepa_L2_bcts,256,3,0.9867,0.0036,0.8479,0.018,0.0182,0.3962,0.1385,0.3072,0.9781
+Ningbo,ecg_jepa,ecg_jepa_L3_linear,pool,3,0.9935,0.0013,0.9118,0.0081,0.0042,0.2455,0.0229,0.157,0.9781
+Ningbo,ecg_jepa,ecg_jepa_L4_arm_S,pool,3,0.9937,0.0007,0.9214,0.0067,0.0043,0.2803,0.088,0.2789,0.9831
+Ningbo,inceptiontime1d,inceptiontime1d_L0,0,3,0.9751,0.0006,0.8133,0.0664,0.0701,1.7501,0.1637,0.2179,0.9722
+Ningbo,inceptiontime1d,inceptiontime1d_L2_bcts,256,3,0.9751,0.0006,0.8133,0.0227,0.0147,0.2401,0.1112,0.1834,0.9722
+Ningbo,inceptiontime1d,inceptiontime1d_L3_linear,pool,3,0.9884,0.0007,0.8875,0.0137,0.0041,0.1354,0.0225,0.0999,0.9722
+Ningbo,xresnet1d101,xresnet1d101_L0,0,3,0.9759,0.0028,0.816,0.0743,0.0769,2.2332,0.6628,0.187,0.9811
+Ningbo,xresnet1d101,xresnet1d101_L2_bcts,256,3,0.9759,0.0028,0.816,0.0205,0.014,0.1913,0.0438,0.1973,0.9811
+Ningbo,xresnet1d101,xresnet1d101_L3_linear,pool,3,0.9921,0.0007,0.906,0.0093,0.0034,0.2105,0.0039,0.1707,0.9811
+PTB-XL (test),ecg_jepa,ecg_jepa_L0,0,3,0.9858,0.0002,0.8101,0.0118,0.0088,0.8456,0.0919,0.1673,
+PTB-XL (test),inceptiontime1d,inceptiontime1d_L0,0,3,0.9811,0.0013,0.7742,0.0144,0.0114,0.8035,0.2285,0.2897,
+PTB-XL (test),xresnet1d101,xresnet1d101_L0,0,3,0.9833,0.0005,0.8047,0.0133,0.0116,0.9715,0.3214,0.1853,

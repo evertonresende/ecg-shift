@@ -1166,6 +1166,179 @@ def plot_sb_hr_zone_decomposition(
     return out
 
 
+def plot_multiseed_3arch_summary(
+    summary_df: pd.DataFrame,
+    output_path: str | Path,
+    *,
+    title: str = (
+        "Phase 5B Multi-Seed Source Training (S=3 Seeds) Across 3 Model Families"
+    ),
+) -> Path:
+    """Plot 3-seed mean +/- SD across ECG-JEPA, XResNet1D101, and InceptionTime1D."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    families = [
+        ("ecg_jepa", "ECG-JEPA (85.4M, SSL-seen China)", "#0072b2"),
+        ("xresnet1d101", "XResNet1D101 (33.0M, SSL-unseen)", "#e69f00"),
+        ("inceptiontime1d", "InceptionTime1D (0.92M, SSL-unseen)", "#009e73"),
+    ]
+
+    def _lookup(
+        cohort: str, fam: str, method_suffix: str, budget: str, col: str
+    ) -> float:
+        sub = summary_df[
+            (summary_df["eval_cohort"] == cohort)
+            & (summary_df["model_family"] == fam)
+            & (summary_df["method"] == f"{fam}_{method_suffix}")
+            & (summary_df["budget"].astype(str) == budget)
+        ]
+        if sub.empty:
+            return float("nan")
+        return float(sub[col].iloc[0])
+
+    fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.9), dpi=200)
+    w = 0.25
+
+    # Panel A: Zero-shot L0 AUROC across PTB-XL test, Chapman L0, Ningbo L0
+    cohorts_a = [
+        ("PTB-XL (test)", "PTB-XL\n(Internal Test)"),
+        ("Chapman-Shaoxing", "Chapman\n(L0 Zero-Shot)"),
+        ("Ningbo", "Ningbo\n(L0 Zero-Shot)"),
+    ]
+    xa = np.arange(len(cohorts_a), dtype=np.float64)
+    for f_idx, (fam, lbl, color) in enumerate(families):
+        means = [_lookup(c, fam, "L0", "0", "macro_auroc_mean") for c, _ in cohorts_a]
+        sds = [_lookup(c, fam, "L0", "0", "macro_auroc_sd") for c, _ in cohorts_a]
+        off = (f_idx - 1.0) * w
+        bars = axes[0].bar(
+            xa + off,
+            means,
+            yerr=sds,
+            capsize=3,
+            width=w * 0.92,
+            color=color,
+            label=lbl,
+            alpha=0.9,
+        )
+        for bar, m_val, s_val in zip(bars, means, sds, strict=True):
+            if np.isfinite(m_val):
+                top = m_val + (s_val if np.isfinite(s_val) else 0.0)
+                axes[0].text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    top + 0.0012,
+                    f"{m_val:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=6.8,
+                )
+    axes[0].set_ylim(0.945, 0.998)
+    axes[0].set_xticks(xa)
+    axes[0].set_xticklabels([lbl for _, lbl in cohorts_a], fontsize=8.5)
+    axes[0].set_ylabel("Macro-AUROC (3-Seed Mean +/- SD)")
+    axes[0].set_title("A. Source & Zero-Shot Transfer (L0)", fontweight="bold")
+    axes[0].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    # Panel B: Universal L2 BCTS calibration rescue (|CITL|) across all 3 families
+    stages_b = [
+        ("Chapman-Shaoxing", "L0", "0", "Chapman\nL0"),
+        ("Chapman-Shaoxing", "L2_bcts", "256", "Chapman\nL2 (256)"),
+        ("Chapman-Shaoxing", "L3_linear", "pool", "Chapman\nL3 (pool)"),
+        ("Ningbo", "L0", "0", "Ningbo\nL0"),
+        ("Ningbo", "L2_bcts", "256", "Ningbo\nL2 (256)"),
+        ("Ningbo", "L3_linear", "pool", "Ningbo\nL3 (pool)"),
+    ]
+    xb = np.arange(len(stages_b), dtype=np.float64)
+    for f_idx, (fam, lbl, color) in enumerate(families):
+        means = [
+            _lookup(c, fam, suf, bud, "macro_abs_citl_mean")
+            for c, suf, bud, _ in stages_b
+        ]
+        sds = [
+            _lookup(c, fam, suf, bud, "macro_abs_citl_sd")
+            for c, suf, bud, _ in stages_b
+        ]
+        off = (f_idx - 1.0) * w
+        axes[1].bar(
+            xb + off,
+            means,
+            yerr=sds,
+            capsize=2.5,
+            width=w * 0.92,
+            color=color,
+            label=lbl,
+            alpha=0.9,
+        )
+    axes[1].set_ylim(0.0, 3.35)
+    axes[1].set_xticks(xb)
+    axes[1].set_xticklabels([lbl for _, _, _, lbl in stages_b], fontsize=7.8)
+    axes[1].set_ylabel("Macro |CITL| (lower = better)")
+    axes[1].set_title("B. Universal Calibration Rescue (3 Seeds)", fontweight="bold")
+    axes[1].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    # Panel C: Adapted target AUROC at N=pool across Chapman & Ningbo
+    targets_c = [
+        ("Chapman-Shaoxing", "Chapman\n(N=pool)"),
+        ("Ningbo", "Ningbo\n(N=pool)"),
+    ]
+    xc = np.arange(len(targets_c), dtype=np.float64)
+    bars_spec_c = [
+        ("ecg_jepa", "L4_arm_S", "ECG-JEPA L4 Arm S", "#b2182b"),
+        ("ecg_jepa", "L3_linear", "ECG-JEPA L3 Linear", "#0072b2"),
+        ("xresnet1d101", "L3_linear", "XResNet1D101 L3 (unseen)", "#e69f00"),
+        ("inceptiontime1d", "L3_linear", "InceptionTime1D L3 (unseen)", "#009e73"),
+    ]
+    wc = 0.19
+    for b_idx, (fam, suf, lbl, color) in enumerate(bars_spec_c):
+        means = [_lookup(c, fam, suf, "pool", "macro_auroc_mean") for c, _ in targets_c]
+        sds = [_lookup(c, fam, suf, "pool", "macro_auroc_sd") for c, _ in targets_c]
+        off = (b_idx - 1.5) * wc
+        bars = axes[2].bar(
+            xc + off,
+            means,
+            yerr=sds,
+            capsize=3,
+            width=wc * 0.92,
+            color=color,
+            label=lbl,
+            alpha=0.92,
+        )
+        for bar, m_val, s_val in zip(bars, means, sds, strict=True):
+            if np.isfinite(m_val):
+                top = m_val + (s_val if np.isfinite(s_val) else 0.0)
+                axes[2].text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    top + 0.0007,
+                    f"{m_val:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=6.8,
+                )
+    axes[2].set_ylim(0.972, 0.999)
+    axes[2].set_xticks(xc)
+    axes[2].set_xticklabels([lbl for _, lbl in targets_c], fontsize=8.5)
+    axes[2].set_ylabel("Macro-AUROC (3-Seed Mean +/- SD)")
+    axes[2].set_title("C. Target Adaptation Across Families", fontweight="bold")
+    axes[2].legend(frameon=True, fontsize=7.4, loc="lower right")
+    axes[2].grid(True, axis="y", linestyle=":", alpha=0.4)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.35, -0.02),
+        ncol=3,
+        frameon=True,
+        fontsize=8.2,
+    )
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    fig.tight_layout(rect=(0.0, 0.06, 1.0, 0.95))
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
 __all__ = [
     "MODEL_COLORS",
     "SITE_COLORS",
@@ -1173,6 +1346,7 @@ __all__ = [
     "plot_decision_curves",
     "plot_fair_l5_ablation",
     "plot_flac_benchmark",
+    "plot_multiseed_3arch_summary",
     "plot_phase2_calibration_and_site_probe",
     "plot_phase2_l0_shift",
     "plot_reliability_grid",

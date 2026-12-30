@@ -26,6 +26,7 @@ from ecg_shift.evaluation import (
     paired_bootstrap_non_inferiority,
     plot_decision_curves,
     plot_fair_l5_ablation,
+    plot_multiseed_3arch_summary,
     plot_subgroup_fairness,
     plot_track_b_codec_comparison,
     sigmoid_stable,
@@ -361,3 +362,39 @@ def test_merged_tie_reliability_and_new_publication_plots(tmp_path: Path) -> Non
     )
     p_cod = plot_track_b_codec_comparison(codec_df, tmp_path / "codecs.png")
     assert p_cod.is_file() and p_cod.stat().st_size > 10_000
+
+    ms_rows = []
+    for cohort, buds in [
+        ("PTB-XL (test)", [("L0", "0")]),
+        ("Chapman-Shaoxing", [("L0", "0"), ("L2_bcts", "256"), ("L3_linear", "pool")]),
+        ("Ningbo", [("L0", "0"), ("L2_bcts", "256"), ("L3_linear", "pool")]),
+    ]:
+        for fam in ("ecg_jepa", "xresnet1d101", "inceptiontime1d"):
+            for suf, bud in buds:
+                ms_rows.append(
+                    {
+                        "eval_cohort": cohort,
+                        "model_family": fam,
+                        "method": f"{fam}_{suf}",
+                        "budget": bud,
+                        "macro_auroc_mean": 0.985,
+                        "macro_auroc_sd": 0.002,
+                        "macro_abs_citl_mean": 0.35 if suf != "L0" else 2.0,
+                        "macro_abs_citl_sd": 0.05,
+                    }
+                )
+        if cohort != "PTB-XL (test)":
+            ms_rows.append(
+                {
+                    "eval_cohort": cohort,
+                    "model_family": "ecg_jepa",
+                    "method": "ecg_jepa_L4_arm_S",
+                    "budget": "pool",
+                    "macro_auroc_mean": 0.992,
+                    "macro_auroc_sd": 0.001,
+                    "macro_abs_citl_mean": 0.25,
+                    "macro_abs_citl_sd": 0.03,
+                }
+            )
+    p_ms = plot_multiseed_3arch_summary(pd.DataFrame(ms_rows), tmp_path / "ms.png")
+    assert p_ms.is_file() and p_ms.stat().st_size > 10_000

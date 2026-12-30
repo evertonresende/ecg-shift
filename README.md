@@ -52,6 +52,17 @@ storage validation.
      fixed-schedule `L5` (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at
      `pool` in AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%`
      (`0.9357`).
+   - **Fair `L5` ablation & 3-seed / 3-architecture verification on dev cohorts ([reports/phase5_mit_upgrades_report.md](reports/phase5_mit_upgrades_report.md)):**
+     Giving `L5 Full FT` budget-matched `85/15` internal early stopping + 3-config LR/WD
+     grid + post-hoc `BCTS` significantly rescues `L5` calibration (`|CITL|` `-0.362` on
+     `Chapman`, `-0.642` on `Ningbo`, `p_holm = 0.012`; slope error down 3.0x to 6.8x),
+     yet 191x-smaller `L4 Arm S (+ BCTS)` still matches or outperforms Fair `L5 + BCTS`
+     on AUROC (`0.9914 to 0.9918` vs. `0.9905` on `Chapman`; `0.9941` vs. `0.9921` on
+     `Ningbo`) and calibration (`|Slope - 1| = 0.078` vs. `0.137`). Across 3 source seeds
+     (`42, 137, 2026`) and 3 architectures including compact `0.92M`-param 100%
+     `SSL-unseen` `InceptionTime1D`, `PTB-XL` source SD is `0.0002 to 0.0013` and
+     7-parameter `L2 BCTS (N = 256)` slashes `|CITL|` 3.3x to 11.7x universally across
+     every architecture.
 2. **Mechanistic Separation of Label-Policy Shift vs. Signal Shift ([reports/phase1_report.md](reports/phase1_report.md), [reports/phase2_report.md](reports/phase2_report.md), [reports/phase3_report.md](reports/phase3_report.md)):**
    - Objective `wfdb.processing.xqrs` HR (validated on `4,995` `MIMIC-IV-ECG` subjects:
      Spearman `rho = 0.9806`, median AE `0.52 bpm`) proved a ~7 bpm `SB` threshold

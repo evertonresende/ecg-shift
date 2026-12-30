@@ -53,7 +53,13 @@ lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats fixed-sched
 AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
 Decision Curve Analysis further proves zero-shot `L0` yields net clinical harm on
 `SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`), immediately reversed by
-`L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`).
+`L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`). Post-lock
+development-cohort extensions confirm that giving `L5` budget-matched `85/15` early
+stopping + LR/WD grid + post-hoc `BCTS` significantly rescues `L5` calibration
+(`p_holm = 0.012`), yet `L4 Arm S` retains AUROC parity/advantage (`0.9914-0.9941`
+vs. `0.9905-0.9921`), and 3-seed training across 3 architectures (including 0.92M-param
+100% SSL-unseen `InceptionTime1D`) proves calibration collapse and 7-parameter `BCTS`
+rescue (3.3x to 11.7x `|CITL|` reduction) are architecture-invariant.
 
 **Conclusions:** Safe cross-hospital ECG deployment requires separating label-policy
 shift from acquisition shift, auditing subgroup calibration and clinical net benefit
@@ -140,9 +146,9 @@ stems in `G12EC`, and (5) upstream collapse of `LAFB`/`LPFB` into SNOMED `164909
 ### 2.3 Clean-Room Architectures and Strictly Label-Accounted Adaptation Ladder
 
 All model code is clean-room MIT without GPL-3.0 dependencies: `XResNet1D101` (`33.0M`
-params, SSL-unseen), `InceptionTime1D` (clean-room multi-scale 1D CNN, SSL-unseen,
-evaluated in Phase 5 multi-seed suite), and `ECG-JEPA` (`85.4M`-param ViT encoder from
-`sehunfromdaegu/ECG_JEPA` commit `d937ad2c`, MIT, pinned SHA-256
+params, 100% SSL-unseen), `InceptionTime1D` (`0.92M`-param multi-scale 1D CNN, 100%
+SSL-unseen, evaluated across 3 seeds in Section 3.5), and `ECG-JEPA` (`85.4M`-param ViT
+encoder from `sehunfromdaegu/ECG_JEPA` commit `d937ad2c`, MIT, pinned SHA-256
 `61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`, `0.00e+00` numerical
 parity against upstream).
 
@@ -262,17 +268,52 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
   (`0.357` vs. `0.183` in `50 to 69`) due to lower younger-adult prevalence
   ([g12ec_subgroup_fairness.png](figures/g12ec_subgroup_fairness.png)).
 
-### 3.5 Phase 5 Supplementary GPU Extensions *(In Progress on Development Cohorts)*
+### 3.5 Post-Lock Supplementary Extensions on Development Cohorts (Fair `L5` + Multi-Seed 3-Architecture)
 
-To address fair-`L5` regularization, source-seed variance, and a third SSL-unseen
-architecture control without ever touching locked `G12EC`,
-`scripts/run_phase5_gpu_mit_upgrades.py` extends development-cohort validation with:
-(5A) budget-matched fair `L5` (`85/15` internal early stopping + 3-config LR/WD grid +
-post-hoc BCTS strictly inside `N = pool`) vs. `L4 Arm S (+ BCTS)` and `L3` on
-`Chapman-Shaoxing` (`K = 3`) and `Ningbo` (`K = 1`); and (5B) 3-seed `PTB-XL` source
-training (`42, 137, 2026`) across `XResNet1D101`, `ECG-JEPA`, and clean-room
-`InceptionTime1D` (100% SSL-unseen). *(Final Phase 5A and 5B tables populate directly
-into this section upon GPU completion.)*
+Without ever touching locked `G12EC`, we ran two complementary development-cohort
+experiments ([phase5_mit_upgrades_report.md](phase5_mit_upgrades_report.md)):
+
+1. **Budget-Matched Fair `L5` (`85/15` internal early stopping + 3-config LR/WD grid +
+   post-hoc `BCTS`) vs. `L4 Arm S (+ BCTS)` and `L3`
+   ([phase5a_fair_l5_summary.md](tables/phase5a_fair_l5_summary.md),
+   [phase5a_fair_l5_bootstrap.md](tables/phase5a_fair_l5_bootstrap.md)):**
+   - Reserving `15%` of `N = pool` strictly inside `LabelBudgetLedger` for early
+     stopping (`best ep = 6/7/6` on `Chapman-Shaoxing`, `ep = 3` on `Ningbo`) and
+     post-hoc `BCTS` (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`)
+     significantly rescues `L5` calibration on both cohorts: `|CITL|` drops `-0.3616`
+     (`0.6821 -> 0.3205`, `p_holm = 0.012`) and `|Slope - 1|` drops 3.0x (`0.4149 ->
+     0.1366`) on `Chapman-Shaoxing` (`K = 3`), and `-0.6425` (`0.9636 -> 0.3212`,
+     `p_holm = 0.012`; `|Slope - 1|` `0.4879 -> 0.0714`) on `Ningbo` (`K = 1`).
+   - Even against this calibrated Fair `L5 + BCTS` ceiling, 191x-smaller `L4 Arm S`
+     (`446,982` params, IEEE-754 `fp32` merge diff `<= 7.63e-06`) retains equal or
+     higher AUROC (`0.9918` fixed / `0.9914` ES+BCTS vs. `0.9905` on `Chapman`,
+     `delta = +0.0013` CI `[+0.0002, +0.0025]`; `0.9941` vs. `0.9921` on `Ningbo`) and
+     achieves the lowest slope error on `Chapman` (`0.0782` vs. `0.1366`).
+   - On `Chapman-Shaoxing` (where upstream `LAFB/LPFB -> LBBB` taxonomy collapse
+     requires feature-space re-alignment), `L3 Linear` trails `L5_fair_es_bcts` by
+     `-0.0043` AUROC (`p_holm = 0.012`) and `L4` by `-0.0055`, identifying precisely
+     when backbone LoRA adaptation adds representation value over a frozen head. At
+     large target volume (`Ningbo` `N = 16,664`), 100% SSL-unseen `XResNet1D101` with
+     Fair ES+BCTS reaches `0.9942` AUROC and `|CITL| = 0.1964`, matching `ECG-JEPA L4`
+     (`0.9941`).
+   ![Budget-Matched Fair L5 Full FT Ablation on Chapman-Shaoxing](figures/phase5a_fair_l5_ablation.png)
+2. **Multi-Seed `PTB-XL` Source Training (`S = 3` Seeds: `42, 137, 2026`) Across 3
+   Architectures Including 100% SSL-Unseen `InceptionTime1D`
+   ([phase5b_multiseed_summary.md](tables/phase5b_multiseed_summary.md)):**
+   - Across `9` source checkpoints, internal `PTB-XL` fold-10 variance is minimal:
+     `ECG-JEPA FT` (`0.9858 +/- 0.0002`), `XResNet1D101` (`0.9833 +/- 0.0005`), and
+     compact `0.92M`-param `InceptionTime1D` (`0.9811 +/- 0.0013`, 93x smaller than
+     `ECG-JEPA`).
+   - Zero-shot `L0` calibration collapse (`|CITL| = 1.67 to 2.39`), `L1` failure on
+     `Chapman`, and universal 7-parameter `L2 BCTS (N = 256)` rescue (slashing `|CITL|`
+     **3.3x to 11.7x** and shrinking cross-seed `|CITL|` SD 2.6x to 15x) replicate
+     across every architecture, including both 100% SSL-unseen CNNs.
+   - Directly quantifying SSL exposure asymmetry on `Ningbo`, `ECG-JEPA L0` starts
+     `+0.0108` AUROC above SSL-unseen `XResNet1D101` (`0.9867` vs. `0.9759`), but
+     target adaptation at `N = pool` narrows the gap to `0.0014` (`0.9935` vs. `0.9921`
+     `L3`), while compact `InceptionTime1D L3` achieves the lowest adapted `|CITL|` on
+     both `Chapman` (`0.1685`) and `Ningbo` (`0.1354`).
+   ![Phase 5B Multi-Seed Source Training Across 3 Model Families](figures/phase5b_multiseed_3arch.png)
 
 ---
 
@@ -280,15 +321,17 @@ into this section upon GPU completion.)*
 
 Our empirical findings challenge two common assumptions in clinical ECG machine
 learning: (1) that AUROC stability implies safe cross-hospital transfer, and (2) that
-full fine-tuning is the default ceiling for target adaptation. Even on a completely
-unseen US hospital (`G12EC`), zero-shot discrimination remains high (`0.967 to 0.968`)
-while probability calibration breaks catastrophically, causing measurable net clinical
-harm in Decision Curve Analysis, because institutional cutoffs shift (`SB` `50 to 60 bpm`).
-Conversely, fixed-budget full fine-tuning (`85.4M` params) systematically overfits
-calibration slope (`0.47 to 0.62`), whereas a tiered clinical deployment workflow (**`L2
-BCTS` at `N = 256` -> frozen `L3 Linear` at `N = 256 to 1,024` -> source-initialized
-`L4 Arm S` at `N = pool`**) dominates both discrimination and calibration while
-updating `<= 0.52%` of encoder weights.
+unregularized full fine-tuning is the default ceiling for target adaptation. Even on a
+completely unseen US hospital (`G12EC`), zero-shot discrimination remains high (`0.967
+to 0.968`) while probability calibration breaks catastrophically, causing measurable net
+clinical harm in Decision Curve Analysis, because institutional cutoffs shift (`SB`
+`50 to 60 bpm`). Conversely, fixed-budget full fine-tuning (`85.4M` params)
+systematically overfits calibration slope (`0.47 to 0.62`); even after rescuing `L5`
+calibration with budget-matched `85/15` early stopping, LR/WD selection, and post-hoc
+`BCTS`, a tiered clinical deployment workflow (**`L2 BCTS` at `N = 256` -> frozen `L3
+Linear` at `N = 256 to 1,024` -> source-initialized `L4 Arm S (+ BCTS)` when taxonomy
+shift or high precision-recall warrants backbone adaptation**) delivers the best
+discrimination-calibration Pareto frontier while updating `<= 0.52%` of encoder weights.
 
 ---
 
@@ -310,13 +353,17 @@ We explicitly document six methodological limitations to support transparent app
    patient could slightly narrow bootstrap confidence intervals.
 3. **Conditional Bootstrap Variance:** Cohort-consistent paired bootstrap resamples
    evaluation clusters while holding source weights and adaptation draws fixed; it
-   captures test-sampling uncertainty cleanly but does not propagate source-initialization
-   variance (directly quantified via Phase 5B multi-seed training on `PTB-XL`).
-4. **Fixed-Schedule `L5` Without Internal Validation in Phases 3 to 4:** Strict zero-leakage
-   budget accounting ran fixed schedules for `L3`, `L4`, and `L5` without internal early
-   stopping or post-hoc BCTS on `L5`, which contributed to `L5` overconfidence (`slope
-   0.47 to 0.62`). Phase 5A directly tests budget-matched `85/15` internal ES + LR/WD grid
-   + BCTS on development cohorts without breaking the `G12EC` single-pass lock.
+   captures test-sampling uncertainty cleanly, while source-initialization variance is
+   quantified independently across 3 seeds x 3 model families in Section 3.5
+   (`PTB-XL` test AUROC SD `0.0002 to 0.0013`).
+4. **Fixed-Schedule `L5` Without Internal Validation in Locked `G12EC` (Phase 4):**
+   Strict zero-leakage budget accounting ran fixed schedules for `L3`, `L4`, and `L5`
+   on `G12EC` without internal early stopping or post-hoc BCTS on `L5`, contributing
+   to `L5` slope overconfidence (`0.47 to 0.62`). Section 3.5 (Experiment 5A) directly
+   tests budget-matched `85/15` internal ES + LR/WD grid + BCTS on `Chapman-Shaoxing`
+   and `Ningbo` without touching locked `G12EC`, confirming that post-hoc BCTS rescues
+   `L5` calibration while `L4 Arm S` retains discrimination parity/advantage at 191x
+   fewer trainable parameters.
 5. **Repo-Local Cryptographic Pre-Registration:** `configs/frozen_g12ec_lock.json` and
    `phase4_g12ec_audit_receipt_v2.json` establish tamper-evident SHA-256 verification
    within git history, but do not replace an externally timestamped registry (such as
