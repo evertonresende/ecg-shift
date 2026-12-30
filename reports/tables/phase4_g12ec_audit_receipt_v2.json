@@ -15,14 +15,14 @@
     "n_failed": 67
   },
   "n_replicates_evaluated": 114,
-  "addendum_generated_utc": "2026-12-30T16:57:56.883462+00:00",
+  "addendum_generated_utc": "2026-12-30T16:58:33.879194+00:00",
   "single_pass_status": "UNMODIFIED_NO_NEW_FORWARD_PASS",
   "gate2_reverified": {
     "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
     "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
     "lockfile_sha256": "9454e70164d2ad028c36d035aab8e0b619e6e748b700a626384c913a6fe9898f"
   },
-  "git_head_at_addendum": "6c45638e0322a476f564c4ba9428f56e6ddaf8b9",
+  "git_head_at_addendum": "76e72bdf6676443bde3ce7051db041ddb59f7fa5",
   "generated_from_dirty_tree": false,
   "script_hashes_sha256": {
     "scripts/run_phase4_g12ec.py@6f28d7b_single_pass": "6ae5cf993c3eb6bf215bdd97da85a0de0a6752786fdd0586c809a56f3cdd67e2",
