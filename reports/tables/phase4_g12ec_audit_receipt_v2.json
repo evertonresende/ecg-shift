@@ -15,18 +15,20 @@
     "n_failed": 67
   },
   "n_replicates_evaluated": 114,
-  "addendum_generated_utc": "2026-12-29T11:25:56.531899+00:00",
+  "addendum_generated_utc": "2026-12-30T05:52:36.194125+00:00",
   "single_pass_status": "UNMODIFIED_NO_NEW_FORWARD_PASS",
   "gate2_reverified": {
     "protocol_sha256": "a70e9af8a0af688f8f398b2d143de7c20c7fb660ed6767f87f83b0ca4f0f1674",
     "config_sha256": "e092cc59772b399a3d77385554bc9754ec93ac517073ab56fe3e564757b472a1",
     "lockfile_sha256": "9454e70164d2ad028c36d035aab8e0b619e6e748b700a626384c913a6fe9898f"
   },
-  "git_head_at_addendum": "6f28d7b67117714c9670bba9a4d3b4132ca144c7",
+  "git_head_at_addendum": "94660f0823ac6b913640eb016e8e9ea8a765763f",
   "script_hashes_sha256": {
+    "scripts/run_phase4_g12ec.py@6f28d7b_single_pass": "6ae5cf993c3eb6bf215bdd97da85a0de0a6752786fdd0586c809a56f3cdd67e2",
     "scripts/run_phase4_g12ec.py": "4ce094ea0cda076e2cfcb4a602965d447a853fdaa18e64c90762e90d7f96402d",
-    "scripts/reanalyze_saved_predictions.py": "6cf36b39bfab846d75e6be03da34e2775dce00f0b4debb2029058c06469fbd83"
+    "scripts/reanalyze_saved_predictions.py": "408069ac707c91cda0c3748d60ed9bb4794d6885a4144a8f1ba403a93c1b9d30"
   },
+  "runner_post_execution_diff_note": "Commit 17d02bf changed only L5 LabelBudgetLedger(budget_n=None) to budget_n=len(draw.adapt_ids) in scripts/run_phase4_g12ec.py for strict budget metadata hardening; locked G12EC was never re-run after the single-pass execution recorded at commit 6f28d7b.",
   "saved_g12ec_prediction_parquets_sha256": {
     "g12ec_rep0_eval_logits.parquet": "c342a81116ee9c4d943a87de044bd782fa05d02aaf730c2e67ffbb673fa3023d",
     "g12ec_rep0_xqrs_hr.parquet": "97cc34ffe0fba654926e106a1feb11535b1ad3b42aa4e18ad5c68126fb390894",

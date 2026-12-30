@@ -155,17 +155,22 @@ single-pass `G12EC` prediction parquets without retraining or threshold selectio
      labels/ECG (`74.5%` exact-match rate).
    - `L2 BCTS` (`7` params, `N = 256`) raises `JEPA` F1 to `0.7397` (`+0.094`) and
      `XResNet` F1 to `0.7432` (`+0.157`), lifting exact-match rate to `81.0%`.
-   - `L4 Arm S (pool)` achieves the best overall clinical balance: **`0.8281` F1**,
-     **`0.9357` `Sens@Spec=95%`**, and **`88.39%` exact-match rate** (`0.478`
-     alerts/ECG), ahead of `L5 Full FT` (`0.8245` F1, `0.9233` `Sens@Spec=95%`).
-2. **Decision Curve Analysis (Vickers & Elkin Net Benefit,
+   - `L4 Arm S (pool)` achieves the best overall exploratory operating-point balance:
+     **`0.8281` F1**, **`0.9357` `Sens@Spec=95%`**, and **`88.39%` exact-match rate**
+     (`0.478` alerts/ECG), ahead of `L5 Full FT` (`0.8245` F1, `0.9233`
+     `Sens@Spec=95%`). Note that `Sens@Spec=95%` / `Spec@Sens=90%` select cutoffs
+     in-sample on the evaluation holdout and are reported as exploratory replicate-mean
+     point estimates (optimistic upper bounds without bootstrap CIs).
+2. **Decision Curve Analysis (Vickers & Elkin Net Benefit, exploratory,
    [clinical_decision_curves.md](tables/clinical_decision_curves.md)):**
-   - On `SB` at low clinical thresholds (`p_t = 0.05`), uncalibrated `JEPA L0` delivers
-     **lower net benefit (`0.077`) than Treat-All (`0.119`)**, proving that severe
-     miscalibration causes net clinical harm even when AUROC is `0.979`.
-   - `L2 BCTS (N = 256)` immediately restores positive clinical utility above Treat-All
-     (`NB = 0.142`), and `L4 Arm S (pool)` achieves `NB = 0.159` across `p_t = 0.05`
-     to `0.50`.
+   - On `SB` at low clinical decision thresholds (`p_t = 0.05` to `0.10`), uncalibrated
+     `JEPA L0` delivers **lower net benefit (`0.078` at `p_t = 0.05`) than Treat-All
+     (`0.119`)**, illustrating that severe miscalibration degrades clinical utility
+     below default screening even when AUROC is `0.979`.
+   - `L2 BCTS (N = 256)` immediately restores Net Benefit above Treat-All (`NB = 0.142`
+     at `p_t = 0.05`), and `L4 Arm S (pool)` reaches `NB = 0.160` at `p_t = 0.05`,
+     declining monotonically to `0.145` at `p_t = 0.50` while outperforming both
+     Treat-All and Treat-None across the entire `0.05` to `0.50` range.
 3. **Demographic subgroup fairness (`sex` and `age_band`,
    [demographic_subgroup_fairness.md](tables/demographic_subgroup_fairness.md)):**
    - `L4 Arm S (pool)` improves discrimination and slashes `|CITL|` in every sex and

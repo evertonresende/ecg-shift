@@ -51,9 +51,11 @@ frozen-feature `L3 Linear` (`4,614` params) matches `L4 Arm S` on AUROC across `
 lowest `|CITL|` at `pool` (`0.0741` vs. `0.1087`), and already beats fixed-schedule
 `L5` (`+0.0042` AUROC, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in
 AUPRC (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
-Decision Curve Analysis further proves zero-shot `L0` yields net clinical harm on
-`SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`), immediately reversed by
-`L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.159`). Post-lock
+Exploratory Decision Curve Analysis further shows zero-shot `L0` yields lower Net
+Benefit than Treat-All on `SB` at low decision thresholds (`p_t = 0.05`: `NB = 0.078`
+vs. `Treat All = 0.119`), immediately reversed above Treat-All by `L2 BCTS` (`NB =
+0.142`) and maximized by `L4 Arm S` (`NB = 0.160` at `p_t = 0.05`, declining to
+`0.145` at `p_t = 0.50`). Post-lock
 development-cohort extensions confirm that giving `L5` budget-matched `85/15` early
 stopping + LR/WD grid + post-hoc `BCTS` significantly rescues `L5` calibration
 (`p_holm = 0.012`), yet `L4 Arm S` retains AUROC parity/advantage (`0.9914-0.9941`
@@ -256,11 +258,18 @@ confirmed** ([g12ec_primary_preregistered_hypotheses.md](tables/g12ec_primary_pr
   0.867`), and `N = pool` (`0.9766` vs. `0.9773`, `p_holm = 0.867`), achieves the
   lowest `pool` `|CITL|` (`0.0741` vs. `0.1087`), and beats fixed-schedule `L5`
   (`+0.0042`, `p_holm = 0.0096`), whereas `L4 Arm S` leads at `pool` in AUPRC
-  (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`).
-- **Decision Curve Analysis (Net Benefit):** Zero-shot `JEPA L0` yields **net clinical
-  harm** on `SB` at `p_t = 0.05` (`NB = 0.077 < Treat All 0.119`); `L2 BCTS (N = 256)`
-  immediately restores positive utility (`NB = 0.142`), and `L4 Arm S (pool)` reaches
-  `NB = 0.159` across `p_t = 0.05 to 0.50` ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
+  (`0.8745`), Brier (`0.0166`), F1 (`0.8281`), and `Sens@Spec=95%` (`0.9357`). Note
+  that operating-point `Sens@Spec=95%` / `Spec@Sens=90%` and subgroup metrics are
+  exploratory replicate-averaged point estimates (without bootstrap CIs), and fixed
+  specificity/sensitivity cutoffs selected on the evaluation holdout represent
+  optimistic upper bounds.
+- **Decision Curve Analysis (Net Benefit, exploratory):** On `G12EC` `SB` at low
+  decision thresholds (`p_t = 0.05` to `0.10`), zero-shot `JEPA L0` yields **lower Net
+  Benefit than Treat-All** (`p_t = 0.05`: `NB = 0.078` vs. `Treat All = 0.119`);
+  `L2 BCTS (N = 256)` immediately restores Net Benefit above Treat-All (`NB = 0.142`),
+  and `L4 Arm S (pool)` achieves `NB = 0.160` at `p_t = 0.05`, declining monotonically
+  to `0.145` at `p_t = 0.50` while outperforming both Treat-All and Treat-None across
+  the full threshold range ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
 - **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves both discrimination
   and calibration in every sex and age stratum, shrinking the `<50` vs. `>=70` AUROC gap
   3.3x (`0.0204 -> 0.0061`) while achieving balanced sex calibration (`Female |CITL| =
@@ -306,8 +315,9 @@ experiments ([phase5_mit_upgrades_report.md](phase5_mit_upgrades_report.md)):
      `ECG-JEPA`).
    - Zero-shot `L0` calibration collapse (`|CITL| = 1.67 to 2.39`), `L1` failure on
      `Chapman`, and universal 7-parameter `L2 BCTS (N = 256)` rescue (slashing `|CITL|`
-     **3.3x to 11.7x** and shrinking cross-seed `|CITL|` SD 2.6x to 15x) replicate
-     across every architecture, including both 100% SSL-unseen CNNs.
+     **3.3x to 11.7x** and reducing cross-seed `|CITL|` SD **1.1x to 15x** overall,
+     including **2.6x to 15x** on `Chapman-Shaoxing` and **1.1x to 15.1x** on `Ningbo`)
+     replicate across every architecture, including both 100% SSL-unseen CNNs.
    - Directly quantifying SSL exposure asymmetry on `Ningbo`, `ECG-JEPA L0` starts
      `+0.0108` AUROC above SSL-unseen `XResNet1D101` (`0.9867` vs. `0.9759`), but
      target adaptation at `N = pool` narrows the gap to `0.0014` (`0.9935` vs. `0.9921`
@@ -323,9 +333,9 @@ Our empirical findings challenge two common assumptions in clinical ECG machine
 learning: (1) that AUROC stability implies safe cross-hospital transfer, and (2) that
 unregularized full fine-tuning is the default ceiling for target adaptation. Even on a
 completely unseen US hospital (`G12EC`), zero-shot discrimination remains high (`0.967
-to 0.968`) while probability calibration breaks catastrophically, causing measurable net
-clinical harm in Decision Curve Analysis, because institutional cutoffs shift (`SB`
-`50 to 60 bpm`). Conversely, fixed-budget full fine-tuning (`85.4M` params)
+to 0.968`) while probability calibration breaks catastrophically, yielding lower
+exploratory Net Benefit than Treat-All at low decision thresholds (`p_t = 0.05` to
+`0.10`), because institutional cutoffs shift (`SB` `50 to 60 bpm`). Conversely, fixed-budget full fine-tuning (`85.4M` params)
 systematically overfits calibration slope (`0.47 to 0.62`); even after rescuing `L5`
 calibration with budget-matched `85/15` early stopping, LR/WD selection, and post-hoc
 `BCTS`, a tiered clinical deployment workflow (**`L2 BCTS` at `N = 256` -> frozen `L3

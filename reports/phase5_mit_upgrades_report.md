@@ -38,6 +38,11 @@ internal validation slice.
 Full tables: [phase5a_fair_l5_summary.md](tables/phase5a_fair_l5_summary.md),
 [phase5a_fair_l5_replicates.md](tables/phase5a_fair_l5_replicates.md), and paired
 Holm-Bonferroni bootstrap in [phase5a_fair_l5_bootstrap.md](tables/phase5a_fair_l5_bootstrap.md).
+Note: Experiment 5A averages across `K = 3` adaptation draws (`seed = 42`) on
+`Chapman-Shaoxing` and a single `K = 1` draw on `Ningbo` (point estimate without
+replicate SD), whereas Experiment 5B below averages across `S = 3` independent source
+seeds (`42, 137, 2026`, `rep = 0`), explaining minor point-estimate differences such as
+`Chapman` `L3 |CITL|` (`0.1472` in 5A vs. `0.1983` in 5B).
 
 | Cohort | Method | Trainable Params | Macro-AUROC (Mean +/- SD) | Macro-AUPRC | Brier | ECE | Macro `\|CITL\|` | Macro `\|Slope - 1\|` |
 | :--- | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -139,7 +144,9 @@ Full tables: [phase5b_multiseed_checkpoints.md](tables/phase5b_multiseed_checkpo
    `InceptionTime1D`, suffers severe zero-shot calibration failure (`|CITL| = 1.67 to
    2.39`), fails to recover under label-free `L1` (`EM` / `AdaBN`), and recovers
    **3.3x to 11.7x** under 7-parameter `L2 BCTS` at `N = 256` while simultaneously
-   cutting cross-seed calibration SD by 2.6x to 15x.
+   reducing cross-seed calibration SD by **1.1x to 15x** overall (**2.6x to 15x** on
+   `Chapman-Shaoxing`; **1.10x** `ECG-JEPA`, **1.47x** `InceptionTime1D`, and **15.1x**
+   `XResNet1D101` on `Ningbo`).
 3. **Quantifying the SSL-seen vs. SSL-unseen transfer gap directly:**
    On `Ningbo` (SSL-seen for `ECG-JEPA`), `ECG-JEPA L0` starts `+0.0108` AUROC ahead of
    SSL-unseen `XResNet1D101` (`0.9867` vs. `0.9759`) and `+0.0116` ahead of

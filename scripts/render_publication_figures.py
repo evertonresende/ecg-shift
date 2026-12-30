@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import numpy as np
@@ -20,11 +21,7 @@ from ecg_shift.evaluation import (
     plot_track_b_codec_comparison,
 )
 
-DEFAULT_SCRATCH = Path(
-    "/home/ubuntu/.t3/userdata/providers/antigravity/"
-    "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/"
-    "antigravity-acp/brain/5275b752-6d15-47c9-9445-d04a7be1a5c2/scratch"
-)
+DEFAULT_SCRATCH = Path(os.environ.get("ECG_SHIFT_SCRATCH", "scratch"))
 
 
 def _stack_replicates_for_reliability(

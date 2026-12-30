@@ -694,10 +694,10 @@ if _TORCH_AVAILABLE:
         *,
         device: str | torch.device = "cuda",
     ) -> AdaptationOutcome:
-        """L5 full fine-tuning, permitted strictly at budget='pool' per PLAN.md."""
+        """L5 full fine-tuning, permitted strictly at budget='pool' per PROTOCOL.md."""
         if draw.budget != "pool":
             raise ValueError(
-                "L5 full fine-tuning is restricted to budget='pool' per PLAN.md, "
+                "L5 full fine-tuning is restricted to budget='pool' per PROTOCOL.md, "
                 f"got budget={draw.budget!r}"
             )
         validate_draw_disjointness(draw)

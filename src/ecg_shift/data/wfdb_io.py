@@ -858,8 +858,15 @@ def benchmark_record_storage_formats(
         )
 
     raw_stem = out_dir / f"{src_stem.name}_wfdb_16"
-    hea_bytes = raw_stem.with_suffix(".hea").read_bytes()
-    dat_bytes = raw_stem.with_suffix(".dat").read_bytes()
+    raw_hea = raw_stem.with_suffix(".hea")
+    raw_dat = raw_stem.with_suffix(".dat")
+    if not (raw_hea.is_file() and raw_dat.is_file()):
+        raise RuntimeError(
+            f"WFDB format 16 baseline output missing for {src_stem.name}; "
+            "cannot run gzip/zstd/FLAC-level comparisons"
+        )
+    hea_bytes = raw_hea.read_bytes()
+    dat_bytes = raw_dat.read_bytes()
     bundle_payload = len(hea_bytes).to_bytes(4, "little") + hea_bytes + dat_bytes
 
     gz_path = out_dir / f"{src_stem.name}_fmt16.gz"
@@ -922,7 +929,13 @@ def benchmark_record_storage_formats(
     if include_flac_levels:
         import soundfile as sf
 
-        sig_i16 = np.asarray(orig_data, dtype=np.int16)
+        orig_i64 = np.asarray(orig_data, dtype=np.int64)
+        valid_vals = orig_i64[~orig_mask]
+        fits_i16 = bool(
+            valid_vals.size == 0
+            or (int(valid_vals.min()) >= -32768 and int(valid_vals.max()) <= 32767)
+        )
+        sig_i16 = np.clip(orig_i64, -32768, 32767).astype(np.int16)
         if np.any(orig_mask):
             sig_i16 = sig_i16.copy()
             sig_i16[orig_mask] = np.int16(-32768)
@@ -963,14 +976,18 @@ def benchmark_record_storage_formats(
             t_cold = time.perf_counter()
             _ = _read_sf()
             cold_sf = time.perf_counter() - t_cold
-            sf_ok = bool(np.array_equal(rt_arr, sig_i16))
+            rt_i64 = rt_arr.astype(np.int64)
+            sf_mask_ok = bool(np.array_equal(rt_i64 == -32768, orig_mask))
+            sf_bit_ok = fits_i16 and bool(
+                np.array_equal(rt_i64[~orig_mask], orig_i64[~orig_mask])
+            )
             enc_sz = len(hea_bytes) + sum(p.stat().st_size for p in chunks)
             rows.append(
                 _make_row(
                     f"flac_level_{lvl:.2f}",
                     enc_sz,
-                    sf_ok,
-                    sf_ok,
+                    sf_bit_ok,
+                    sf_mask_ok,
                     True,
                     w_sf,
                     warm_sf,

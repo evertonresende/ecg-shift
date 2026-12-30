@@ -52,7 +52,7 @@ Full summary, tail, stratified, and bootstrap projection tables:
   132.81 MiB`).
 - **Full PhysioNet archive projection (extrapolated from `5,000` measured subjects):**
   Projecting our measured `5,000` unique-subject `MIMIC-IV-ECG` sample (`seed = 42`,
-  `2,000`-replicate bootstrap) onto the complete **800,035-record `MIMIC-IV-ECG 1.0`**
+  `5,000`-replicate bootstrap) onto the complete **800,035-record `MIMIC-IV-ECG 1.0`**
   archive yields a **projected** reduction of raw uncompressed 12-lead storage from
   **`96.51 GB`** down to **`22.28 GB` lossless (95% bootstrap CI `[22.17, 22.39] GB`,
   overall ratio `4.331x` `[4.310x, 4.352x]`, `76.91%` savings `[76.80%, 77.02%]`)**,

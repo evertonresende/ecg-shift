@@ -75,11 +75,12 @@ storage validation.
      `AFL`), `1,576` `Ningbo` pediatric limb-only records with flat precordials,
      `G12EC` off-by-one `RECORDS` group files, and `aVF`/`aVL` swap in **5,000 / 5,000
      (100.0%)** `MIMIC-IV-ECG` records.
-   - Exploratory **Decision Curve Analysis** proves zero-shot `JEPA L0` causes net
-     clinical harm on `SB` at `p_t = 0.05` (`NB = 0.077` vs. `Treat All = 0.119`),
-     immediately reversed by 7-parameter `L2 BCTS` (`NB = 0.142`) and maximized by
-     `L4 Arm S` (`NB = 0.159`), with demographic subgroup fairness audited across sex
-     and age bands (`<50`, `50-69`, `>=70`).
+   - Exploratory **Decision Curve Analysis** shows zero-shot `JEPA L0` yields lower
+     Net Benefit than Treat-All on `SB` at low thresholds (`p_t = 0.05`: `NB = 0.078`
+     vs. `Treat All = 0.119`), immediately reversed above Treat-All by 7-parameter
+     `L2 BCTS` (`NB = 0.142`) and maximized by `L4 Arm S` (`NB = 0.160` at `p_t = 0.05`,
+     declining to `0.145` at `p_t = 0.50`), with exploratory demographic subgroup
+     fairness audited across sex and age bands (`<50`, `50-69`, `>=70`).
 3. **Track B Standalone Storage Validation (`wfdb` v7 FLAC `516`, `MIT-LCP/wfdb-python#1090` merged; [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md)):**
    - **26,799 / 26,799 (100.0%)** measured bit-exact and mask-exact roundtrips with 100%
      compliant 2-file 12-lead splitting: `PTB-XL` **3.424x** (`4.70 bits/sample`,

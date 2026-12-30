@@ -3,7 +3,7 @@
 
 Performs zero new model inference or tuning on locked G12EC. Computes:
 1. Clean pre-registered primary hypothesis family (H1-H4, exact margin-based NI
-   for H4 at B=1000 and B=5000) strictly separated from exploratory tests.
+   for H4 at B=1000 and B=2500) strictly separated from exploratory tests.
 2. Clinical utility: operating-point metrics (Sens/Spec/PPV/NPV/F1, Sens@Spec95),
    Decision Curve Analysis (Vickers & Elkin Net Benefit), and alert burden.
 3. Demographic fairness & calibration audit by sex and age band (<50, 50-69, >=70).
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
@@ -40,11 +41,7 @@ from ecg_shift.evaluation import (
 )
 from ecg_shift.protocol import compute_file_sha256, verify_g12ec_unlock_gate
 
-DEFAULT_SCRATCH = Path(
-    "/home/ubuntu/.t3/userdata/providers/antigravity/"
-    "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/"
-    "antigravity-acp/brain/5275b752-6d15-47c9-9445-d04a7be1a5c2/scratch"
-)
+DEFAULT_SCRATCH = Path(os.environ.get("ECG_SHIFT_SCRATCH", "scratch"))
 
 
 def _save_table(df: pd.DataFrame, out_dir: Path, stem: str) -> tuple[Path, Path]:
@@ -165,7 +162,7 @@ def _run_one_primary(
             "p_value_b1000": round(r1k.p_value_margin, 6),
             "p_value_b2500": round(r2k.p_value_margin, 6),
             "verdict": (
-                "Non-inferior (Confirmed)" if r1k.passed_two_sided_95 else "Failed"
+                "Non-inferior (Confirmed)" if r1k.passed_one_sided_95 else "Failed"
             ),
         }
     r1k = paired_bootstrap_across_replicates(
@@ -891,6 +888,10 @@ def write_enriched_audit_receipt(
     git_head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo_dir, text=True
     ).strip()
+    single_pass_runner_bytes = subprocess.check_output(
+        ["git", "show", "6f28d7b:scripts/run_phase4_g12ec.py"], cwd=repo_dir
+    )
+    single_pass_runner_sha = hashlib.sha256(single_pass_runner_bytes).hexdigest()
 
     p4_pred_dir = scratch_dir / "phase4_predictions"
     parquet_hashes = {
@@ -929,6 +930,7 @@ def write_enriched_audit_receipt(
         },
         "git_head_at_addendum": git_head,
         "script_hashes_sha256": {
+            "scripts/run_phase4_g12ec.py@6f28d7b_single_pass": single_pass_runner_sha,
             "scripts/run_phase4_g12ec.py": compute_file_sha256(
                 repo_dir / "scripts/run_phase4_g12ec.py"
             ),
@@ -936,6 +938,12 @@ def write_enriched_audit_receipt(
                 repo_dir / "scripts/reanalyze_saved_predictions.py"
             ),
         },
+        "runner_post_execution_diff_note": (
+            "Commit 17d02bf changed only L5 LabelBudgetLedger(budget_n=None) to "
+            "budget_n=len(draw.adapt_ids) in scripts/run_phase4_g12ec.py for "
+            "strict budget metadata hardening; locked G12EC was never re-run "
+            "after the single-pass execution recorded at commit 6f28d7b."
+        ),
         "saved_g12ec_prediction_parquets_sha256": parquet_hashes,
         "g12ec_eval_split_id_digests": eval_split_hashes,
         "g12ec_output_tables_sha256": output_table_hashes,
@@ -955,10 +963,15 @@ def main() -> None:
     parser.add_argument("--repo-dir", type=Path, default=Path("."))
     parser.add_argument("--scratch-dir", type=Path, default=DEFAULT_SCRATCH)
     parser.add_argument("--skip-boot-and-clinical", action="store_true")
+    parser.add_argument("--receipt-only", action="store_true")
     args = parser.parse_args()
 
     repo_dir = args.repo_dir.resolve()
     tables_dir = repo_dir / "reports/tables"
+    if args.receipt_only:
+        receipt_p = write_enriched_audit_receipt(repo_dir, args.scratch_dir, tables_dir)
+        print("Updated receipt only:", receipt_p, flush=True)
+        return
     if not args.skip_boot_and_clinical:
         chap_reps = _load_replicate_parquets(
             args.scratch_dir / "phase3_predictions", "chapman"

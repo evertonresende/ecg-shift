@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 2 source-baseline training, L0/L1 evaluation, and 4-site probe on Colab GPU.
 
-Follows PLAN.md and AGENTS.md strictly:
+Follows PROTOCOL.md and AGENTS.md strictly:
 - Trains source baselines exclusively on PTB-XL folds 1 to 8 (CC BY 4.0),
   selecting checkpoints solely on PTB-XL fold 9 macro-AUROC.
 - Evaluates in-domain on PTB-XL fold 10, zero-shot (L0) and label-free (L1:

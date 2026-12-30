@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 3 full L0-L5 label-budgeted adaptation ladder on Chapman-Shaoxing and Ningbo.
 
-Executes on Google Colab GPU (H100 / L4 / T4) strictly following PLAN.md §2.4-2.5:
+Executes on Google Colab GPU (H100 / L4 / T4) strictly following PROTOCOL.md:
 - Primary dev target: Chapman-Shaoxing (all 6 primary classes valid), budgets
   N in {256, 1024, pool} with paired draws K = 5 / 5 / 3 at natural prevalence.
 - Diagnostic cohort: Ningbo (5 valid classes, AF strictly masked + af_or_afl
