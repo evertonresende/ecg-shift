@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#FAF9F5"/>
+  <!-- Architectural top & bottom framing hairlines -->
+  <line x1="72" y1="148" x2="1128" y2="148" stroke="#141413" stroke-opacity="0.10" stroke-width="1"/>
+  <line x1="72" y1="524" x2="1128" y2="524" stroke="#141413" stroke-opacity="0.10" stroke-width="1"/>
+
+  <!-- Top left: Final Lockup -->
+  <g transform="translate(72 64) scale(0.95)">
+    <path d="M8 35H16.5L27.5 12H36.9L21.85 43.5H8V35Z" fill="#141413"/>
+    <path d="M56 29H47.5L36.5 52H27.1L42.15 20.5H56V29Z" fill="#141413"/>
+  </g>
+  <text x="138" y="106" fill="#141413" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="36" letter-spacing="-0.03em"><tspan font-weight="700">ecg</tspan><tspan font-weight="400" fill-opacity="0.64">-shift</tspan></text>
+
+  <!-- Top right: Kicker -->
+  <text x="1128" y="102" text-anchor="end" fill="#5C5B56" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" letter-spacing="0.08em">CLINICAL AI BENCHMARK · 2026</text>
+
+  <!-- Main Headline -->
+  <text x="72" y="264" fill="#141413" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.03em">Cross-Hospital 12-Lead ECG</text>
+  <text x="72" y="330" fill="#141413" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.03em">Distribution Shift &amp; Calibration</text>
+
+  <!-- Subtitle -->
+  <text x="72" y="396" fill="#4A4945" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" font-weight="400">82,293 ECGs across 5 hospitals and 3 continents · Label-budgeted</text>
+  <text x="72" y="432" fill="#4A4945" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" font-weight="400">adaptation, clinical calibration &amp; WFDB v7 FLAC 516 validation.</text>
+
+  <!-- Footer Metadata -->
+  <text x="72" y="572" fill="#5C5B56" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="18">evertonresende/ecg-shift</text>
+  <text x="1128" y="572" text-anchor="end" fill="#5C5B56" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="18">MIT Code · CC BY 4.0 Weights · Open Research</text>
+</svg>

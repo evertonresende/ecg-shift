@@ -1,4 +1,10 @@
-# ecg-shift
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/ecg-shift-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/ecg-shift-lockup-light.svg">
+    <img alt="ecg-shift" src="assets/brand/ecg-shift-lockup-light.svg" height="44">
+  </picture>
+</h1>
 
 Benchmark for cross-hospital 12-lead ECG distribution shift, label-budgeted domain
 adaptation, clinical utility/fairness auditing, and `wfdb` v7 FLAC (`#1090`) lossless
@@ -115,6 +121,7 @@ storage validation.
 - `tests/`: pytest unit, negative, and metadata/codec edge-case suite
 - `reports/`: Track A clinical-methodological manuscript (`manuscript.md`), standalone Track B report (`track_b_wfdb_flac_report.md`), phase audit reports, tables (`reports/tables/`), and figures (`reports/figures/`)
 - `docs/`: TRIPOD+AI checklist, Model Cards, Data Availability & Reproduction guide, and standalone `wfdb-python#1090` validation comment package
+- `assets/brand/`: monochrome vector and PNG brand assets (marks, adaptive light/dark README lockups, favicon, 512x512 avatars, and 1200x630 social preview)
 
 ## Setup & Verification
 
