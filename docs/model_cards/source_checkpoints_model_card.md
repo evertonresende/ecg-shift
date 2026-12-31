@@ -7,26 +7,62 @@
 ## 1. Model Details, Distribution Status, and Cryptographic Inventory (`S = 3` Seeds)
 
 All checkpoints below were trained strictly on `PTB-XL 1.0.3` folds 1 to 8 (`n = 17,417`,
-early-stopped on fold 9 `n = 2,183`) and verified locally by SHA-256
-([phase2_checkpoints.md](../../reports/tables/phase2_checkpoints.md),
-[phase5b_multiseed_checkpoints.md](../../reports/tables/phase5b_multiseed_checkpoints.md)).
-**Distribution status:** checkpoint files are archived locally with verified SHA-256
-digests and are **pending public upload** (Hugging Face / Zenodo DOI download URLs
-will be added upon public release; full reproduction commands are in
-[data_availability_and_reproducibility.md](../data_availability_and_reproducibility.md)):
+early-stopped on fold 9 `n = 2,183`) and logged in
+[phase2_checkpoints.md](../../reports/tables/phase2_checkpoints.md) and
+[phase5b_multiseed_checkpoints.md](../../reports/tables/phase5b_multiseed_checkpoints.md).
 
-| Artifact | Architecture (SSL Exposure) | Seed | Best Val AUROC | Params | SHA-256 |
-| :--- | :--- | ---: | ---: | ---: | :--- |
-| `ecg_jepa_ft_ptbxl.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 42 | 0.9872 | 85,379,334 | `c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026` |
-| `ecg_jepa_ft_ptbxl_seed137.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 137 | 0.9879 | 85,379,334 | `11812cfebcc9aa815e105f872aa756357e8451cfdb6c6e97c33a3bb5564d57be` |
-| `ecg_jepa_ft_ptbxl_seed2026.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 2026 | 0.9876 | 85,379,334 | `cb4658d3caa8b178ea515c5dc2555a7b5b5611b7404800293e03c614f56e1a80` |
-| `ecg_jepa_lp_head_ptbxl.safetensors` | Frozen `ECG-JEPA` SSL + Linear Head | 42 | 0.9876 | 4,614 | `9f906e5d24ab...` (see `phase2_checkpoints.csv`) |
-| `xresnet1d101_ptbxl.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 42 | 0.9874 | 33,045,766 | `c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0` |
-| `xresnet1d101_ptbxl_seed137.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 137 | 0.9875 | 33,045,766 | `120a8c04402fe02b1853ec4510e1b64e28b9321a20a046f708281734e3750fd4` |
-| `xresnet1d101_ptbxl_seed2026.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 2026 | 0.9870 | 33,045,766 | `c7ee42a35d147079369e032d80327a49ea8744681e13e1a1ef465a1fc43c0922` |
-| `inceptiontime1d_ptbxl_seed42.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 42 | 0.9834 | 918,534 | `d3825e59b0156856a1a5cbc3e2f8da8fe50f21d6a6f4541c9da20c6c37a72d2c` |
-| `inceptiontime1d_ptbxl_seed137.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 137 | 0.9823 | 918,534 | `e4112da4ea3ca13ddde855f8e36c58d86eb307517e1697bcf6e5a6559ba89d3b` |
-| `inceptiontime1d_ptbxl_seed2026.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 2026 | 0.9832 | 918,534 | `ba5df2d803c191669de77247973eb06856bae45269d1ebe371b433c95803650e` |
+- **Author & ORCID:** Everton Resende (`https://orcid.org/0009-0004-6280-6752`)
+- **Distribution status:** **6 verified CC BY 4.0 `.safetensors` files** (all 4 canonical
+  `seed = 42` checkpoints used across Phases 2 to 4 and the locked `G12EC` evaluation,
+  plus all 3 `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests
+  pending public upload to Hugging Face (`evertonresende/ecg-shift`). The exact Hugging
+  Face commit SHA will be pinned in this card and `reports/manuscript.md` after upload.
+  Four supplementary Phase 5B multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds
+  `137` and `2026`) were not archived from ephemeral Colab NVMe and are tracked separately
+  in Table 1B below. Exact filenames are preserved without renaming because `PROTOCOL.md`
+  and `scripts/run_phase5_gpu_mit_upgrades.py` reference them directly. Full reproduction
+  commands are documented in
+  [data_availability_and_reproducibility.md](../data_availability_and_reproducibility.md).
+
+### Table 1A. Hosted Source Checkpoints (6 Verified `.safetensors` Files)
+
+| Artifact | Architecture (SSL Exposure) | Seed | Best Val AUROC | Params | Size (Bytes) | Verified SHA-256 |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| `ecg_jepa_ft_ptbxl.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 42 | 0.9872 | 85,379,334 | 341,533,320 | `c16201d68e4a14da399c2892a08a1cef03181eac04e415a5db2e31f01bed8026` |
+| `ecg_jepa_lp_head_ptbxl.safetensors` | Frozen `ECG-JEPA` SSL + Linear Head (**head only**; requires upstream `multiblock_epoch100.pth`) | 42 | 0.9869 | 4,614 | 18,656 | `9f906e5d24ab774f97a950a048b0272ad7ad60c20d896ea0549e4928d7f9db24` |
+| `xresnet1d101_ptbxl.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 42 | 0.9874 | 33,045,766 | 132,665,480 | `c2db5aef479735395e66c114868b8029516e3175d641ec6834ce8c9684bf3bc0` |
+| `inceptiontime1d_ptbxl_seed42.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 42 | 0.9834 | 918,534 | 3,697,296 | `d3825e59b0156856a1a5cbc3e2f8da8fe50f21d6a6f4541c9da20c6c37a72d2c` |
+| `inceptiontime1d_ptbxl_seed137.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 137 | 0.9823 | 918,534 | 3,697,296 | `e4112da4ea3ca13ddde855f8e36c58d86eb307517e1697bcf6e5a6559ba89d3b` |
+| `inceptiontime1d_ptbxl_seed2026.safetensors` | Clean-room `InceptionTime1D` (100% SSL-unseen) | 2026 | 0.9832 | 918,534 | 3,697,296 | `ba5df2d803c191669de77247973eb06856bae45269d1ebe371b433c95803650e` |
+
+> **Linear-probe head dependency:** `ecg_jepa_lp_head_ptbxl.safetensors` contains only
+> the 2 tensors (`weight`, `bias`; `4,614` parameters) of the linear classification head.
+> To run inference with it, first load the frozen upstream `ECG-JEPA` backbone
+> `multiblock_epoch100.pth` from `sehunfromdaegu/ECG_JEPA` (commit `d937ad2c`, MIT
+> License, SHA-256 `61334869f905a7d6de32bc573c60024eaf6efba7c35c0e45fc2ea7d52b6ff66e`;
+> not redistributed in this release).
+
+### Table 1B. Supplementary Phase 5B Multi-Seed Runs (4 Historical Runs, Not Archived)
+
+These 4 supplementary seeds were used exclusively in the post-freeze Phase 5B
+development-cohort seed-variance study (`PTB-XL`, `Chapman-Shaoxing`, and `Ningbo`; never
+used in Phases 2 to 4 or the locked `G12EC` evaluation). Neither the binary `.safetensors`
+files nor Phase 5B per-record prediction parquets were archived from ephemeral Colab NVMe
+(per-run and aggregated metrics are preserved in
+[phase5b_multiseed_runs.csv](../../reports/tables/phase5b_multiseed_runs.csv) and
+[phase5b_multiseed_summary.md](../../reports/tables/phase5b_multiseed_summary.md)). The
+digests below are historical records from the original Phase 5B run; models are
+regenerable via `scripts/run_phase5_gpu_mit_upgrades.py` (non-bit-exact across GPU
+sessions because training uses TF32, AMP `GradScaler`, and non-deterministic cuDNN
+kernels). Any future re-training should be published as a separate replication artifact
+(`*_replication_v2`) without overwriting the reported Phase 5B tables.
+
+| Artifact | Architecture (SSL Exposure) | Seed | Best Val AUROC | Params | Status | Historical Phase 5B Run SHA-256 |
+| :--- | :--- | ---: | ---: | ---: | :--- | :--- |
+| `ecg_jepa_ft_ptbxl_seed137.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 137 | 0.9879 | 85,379,334 | Not archived (regenerable, non-bit-exact) | `11812cfebcc9aa815e105f872aa756357e8451cfdb6c6e97c33a3bb5564d57be` |
+| `ecg_jepa_ft_ptbxl_seed2026.safetensors` | `ECG-JEPA` FT (SSL-seen China, unseen `G12EC`) | 2026 | 0.9876 | 85,379,334 | Not archived (regenerable, non-bit-exact) | `cb4658d3caa8b178ea515c5dc2555a7b5b5611b7404800293e03c614f56e1a80` |
+| `xresnet1d101_ptbxl_seed137.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 137 | 0.9875 | 33,045,766 | Not archived (regenerable, non-bit-exact) | `120a8c04402fe02b1853ec4510e1b64e28b9321a20a046f708281734e3750fd4` |
+| `xresnet1d101_ptbxl_seed2026.safetensors` | Clean-room `XResNet1D101` (100% SSL-unseen) | 2026 | 0.9870 | 33,045,766 | Not archived (regenerable, non-bit-exact) | `c7ee42a35d147079369e032d80327a49ea8744681e13e1a1ef465a1fc43c0922` |
 
 - **Canonical 8 independent leads (exact order required via `sig_name`, never numeric index):**
   `["I", "II", "V1", "V2", "V3", "V4", "V5", "V6"]`.

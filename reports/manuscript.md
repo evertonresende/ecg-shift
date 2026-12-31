@@ -404,11 +404,17 @@ We explicitly document six methodological limitations to support transparent app
    consequently, `patient_id` defaults to `record_id`, making splits and cluster
    bootstraps record-level on those three sites. Unrecorded repeat ECGs from the same
    patient could slightly narrow bootstrap confidence intervals.
-3. **Conditional Bootstrap Variance:** Cohort-consistent paired bootstrap resamples
-   evaluation clusters while holding source weights and adaptation draws fixed; it
-   captures test-sampling uncertainty cleanly, while source-initialization variance is
-   quantified independently across 3 seeds x 3 model families in Section 3.5
-   (`PTB-XL` test AUROC SD `0.0002 to 0.0013`).
+3. **Conditional Bootstrap Variance and Phase 5B Archival Scope:** Cohort-consistent
+   paired bootstrap resamples evaluation clusters while holding source weights and
+   adaptation draws fixed; it captures test-sampling uncertainty cleanly, while
+   source-initialization variance is quantified independently across 3 seeds x 3 model
+   families in Section 3.5 (`PTB-XL` test AUROC SD `0.0002 to 0.0013`). Four of the 9
+   supplementary Phase 5B multi-seed checkpoints (`XResNet1D101` and `ECG-JEPA FT` seeds
+   `137` and `2026`) and Phase 5B per-record predictions were not archived from ephemeral
+   Colab NVMe (summary tables, per-run rows, and historical SHA-256 digests are preserved
+   in `reports/tables/phase5b_multiseed_*`), whereas all 4 canonical `seed = 42`
+   checkpoints powering Phases 2 to 4 and locked `G12EC` plus all 3 `InceptionTime1D`
+   seeds are archived with verified SHA-256 digests for public release.
 4. **Fixed-Schedule `L5` Without Internal Validation in Locked `G12EC` (Phase 4):**
    Strict zero-leakage budget accounting ran fixed schedules for `L3`, `L4`, and `L5`
    on `G12EC` without internal early stopping or post-hoc BCTS on `L5`, contributing
@@ -430,9 +436,13 @@ We explicitly document six methodological limitations to support transparent app
 
 ## 6. Reproducibility, Licensing, and Reporting Compliance
 
+All 6 hosted CC BY 4.0 source checkpoints (4 canonical `seed = 42` artifacts plus 3
+`InceptionTime1D` seeds, staged for Hugging Face `evertonresende/ecg-shift`, exact
+revision SHA to be pinned upon upload) and the 4 non-archived supplementary Phase 5B
+multi-seed runs (historical SHA-256 digests, regenerable via script, non-bit-exact) are
+inventoried in
+[docs/model_cards/source_checkpoints_model_card.md](../docs/model_cards/source_checkpoints_model_card.md).
 Full TRIPOD+AI mapping: [docs/tripod_ai_checklist.md](../docs/tripod_ai_checklist.md).
 Data availability, exact PhysioNet versions, and CLI reproduction commands:
 [docs/data_availability_and_reproducibility.md](../docs/data_availability_and_reproducibility.md).
-Checkpoint Model Cards:
-[docs/model_cards/source_checkpoints_model_card.md](../docs/model_cards/source_checkpoints_model_card.md).
 Citation metadata: [CITATION.cff](../CITATION.cff).

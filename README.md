@@ -144,10 +144,15 @@ for exact Phase 0 to Phase 5 commands.
 - Code: MIT License ([LICENSE](LICENSE)). No GPL-3.0 code copied.
 - Model weights (pending public upload): 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` +
   upstream `ECG-JEPA` pretrained strictly on CC BY 4.0 `ecg-arrhythmia 1.0.0` and
-  `CODE-15%`). Checkpoints are archived locally with verified SHA-256 digests in
-  [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md)
-  pending Hugging Face / Zenodo upload at public release. `MIMIC-IV-ECG` (ODbL v1.0)
-  is restricted strictly to storage benchmarks and non-training diagnostics.
+  `CODE-15%`). Six verified `.safetensors` source checkpoints (all 4 canonical
+  `seed = 42` checkpoints powering Phases 2 to 4 and locked `G12EC`, plus all 3
+  `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests pending
+  upload to Hugging Face (`evertonresende/ecg-shift`); 4 supplementary Phase 5B
+  multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds `137, 2026`) were not archived
+  and remain documented by historical SHA-256 and reproducible via script (non-bit-exact).
+  See [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md).
+  `MIMIC-IV-ECG` (ODbL v1.0) is restricted strictly to storage benchmarks and
+  non-training diagnostics.
 - **Non-Clinical Notice:** This software and its outputs are for research and
   engineering benchmarking only. It is not a medical device and must not be used for
   clinical diagnosis, triage, or patient care.

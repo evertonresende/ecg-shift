@@ -22,10 +22,19 @@ local NVMe storage.
 - **Model Weights (100% CC BY 4.0 Lineage, Pending Public Upload):** Trained strictly
   on `PTB-XL 1.0.3` plus upstream `ECG-JEPA` pretrained on `ecg-arrhythmia 1.0.0` and
   `CODE-15%`. `MIMIC-IV-ECG` (ODbL v1.0) is strictly excluded from training, tuning,
-  and calibration. Checkpoints are currently archived locally with verified SHA-256
-  digests in [source_checkpoints_model_card.md](model_cards/source_checkpoints_model_card.md)
-  pending public hosting (Hugging Face / Zenodo DOI to be linked upon public release)
-  and can be reproduced end to end from the commands below.
+  and calibration. Six verified `.safetensors` source checkpoints (all 4 canonical
+  `seed = 42` checkpoints used across Phases 2 to 4 and locked `G12EC`, plus all 3
+  `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests pending
+  upload to Hugging Face (`evertonresende/ecg-shift`, exact revision SHA to be pinned
+  after upload). Note that `ecg_jepa_lp_head_ptbxl.safetensors` stores only the
+  4,614-parameter linear head and requires the upstream `multiblock_epoch100.pth`
+  backbone (not redistributed). Four supplementary Phase 5B multi-seed checkpoints
+  (`XResNet1D101` and `ECG-JEPA FT` seeds `137` and `2026`) and Phase 5B per-record
+  prediction parquets were not archived from ephemeral Colab NVMe; their historical
+  SHA-256 digests and run summaries remain documented in
+  [source_checkpoints_model_card.md](model_cards/source_checkpoints_model_card.md) and
+  `reports/tables/phase5b_multiseed_*`, and weights can be regenerated via the Phase 5
+  command below (non-bit-exact due to TF32, AMP `GradScaler`, and cuDNN).
 - **Packed Training Shards vs. Track B Archival Storage:** Packed `.npz` training and
   evaluation shards default to IEEE-754 `float16` physical mV arrays (lossy ~1e-3 mV
   quantization for compact ML staging), whereas Track B validates bit-exact lossless
@@ -77,6 +86,16 @@ python3 scripts/run_phase4_g12ec.py --stage-root /content/ecg_shift_stage --out-
 #    Strictly excludes locked G12EC.
 python3 scripts/run_phase5_gpu_mit_upgrades.py --stage-root /content/ecg_shift_stage --out-dir /content/ecg_shift_phase5
 ```
+
+> **Phase 5B Re-Execution Note:** `run_phase5_gpu_mit_upgrades.py` writes outputs to
+> `/content/ecg_shift_phase5` by default so repository tables under `reports/tables/` are
+> never overwritten. When pre-existing `.safetensors` files are already present in
+> `--out-dir/checkpoints/`, the script reuses them without retraining (recording
+> `best_epoch = -1` and `NaN` validation AUROC for reused `InceptionTime1D` checkpoints,
+> and fixed reference metadata `(9, 0.9874)` / `(3, 0.9872)` for `seed = 42`), while any
+> newly trained seeds will produce fresh non-bit-exact SHA-256 digests under TF32/AMP.
+> Do not overwrite `reports/tables/phase5b_*`; treat any new GPU run as a separate
+> replication artifact.
 
 ### Read-Only Post-Hoc Reanalysis and Publication Figures (CPU)
 
