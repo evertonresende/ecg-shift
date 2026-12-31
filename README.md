@@ -151,7 +151,8 @@ for exact Phase 0 to Phase 5 commands.
   `seed = 42` checkpoints powering Phases 2 to 4 and locked `G12EC`, plus all 3
   `InceptionTime1D` seeds) are publicly hosted on Hugging Face at
   [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned
-  revision `b15d47dffde9e799cd3120a35edd9452510780d9`); 4 supplementary Phase 5B
+  revision `b15d47dffde9e799cd3120a35edd9452510780d9`; automatic one-click gated
+  acknowledgment of the non-clinical research notice on Hugging Face); 4 supplementary Phase 5B
   multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds `137, 2026`) were not archived
   and remain documented by historical SHA-256 and reproducible via script (non-bit-exact).
   See [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md).

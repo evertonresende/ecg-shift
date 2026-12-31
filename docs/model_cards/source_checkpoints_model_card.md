@@ -17,7 +17,9 @@ early-stopped on fold 9 `n = 2,183`) and logged in
   evaluation, plus all 3 `InceptionTime1D` seeds) are publicly hosted on Hugging Face at
   [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned
   commit SHA `b15d47dffde9e799cd3120a35edd9452510780d9`, verified against
-  `SHA256SUMS.txt` and remote LFS SHA-256 digests).
+  `SHA256SUMS.txt` and remote LFS SHA-256 digests; automatic one-click gated
+  acknowledgment of the non-clinical research notice is enabled on Hugging Face, so
+  programmatic downloads require a logged-in HF token after clicking accept).
   Four supplementary Phase 5B multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds
   `137` and `2026`) were not archived from ephemeral Colab NVMe and are tracked separately
   in Table 1B below. Exact filenames are preserved without renaming because `PROTOCOL.md`

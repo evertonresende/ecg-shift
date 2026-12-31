@@ -27,7 +27,9 @@ local NVMe storage.
   `InceptionTime1D` seeds) are publicly hosted on Hugging Face at
   [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned
   revision SHA `b15d47dffde9e799cd3120a35edd9452510780d9`, verified against
-  `SHA256SUMS.txt` and remote LFS SHA-256 digests). Note that `ecg_jepa_lp_head_ptbxl.safetensors` stores only the
+  `SHA256SUMS.txt` and remote LFS SHA-256 digests; automatic one-click gated
+  acknowledgment of the non-clinical research notice is enabled on Hugging Face, so
+  scripted downloads require an authenticated HF token after accepting). Note that `ecg_jepa_lp_head_ptbxl.safetensors` stores only the
   4,614-parameter linear head and requires the upstream `multiblock_epoch100.pth`
   backbone (not redistributed). Four supplementary Phase 5B multi-seed checkpoints
   (`XResNet1D101` and `ECG-JEPA FT` seeds `137` and `2026`) and Phase 5B per-record
