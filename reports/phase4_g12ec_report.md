@@ -46,7 +46,13 @@ plus high-resolution `B = 2,500`, `seed = 42`, step-down Holm-Bonferroni FWER ac
 all six pre-registered primary tests). Note that `H4` is tested explicitly against its
 pre-registered non-inferiority margin **`-0.010` macro-AUROC** (reporting both the
 exact one-sided 95% lower bound, the conservative two-sided 95% lower bound per ICH E9,
-and the margin-shifted one-sided bootstrap p-value).
+and the margin-shifted one-sided bootstrap p-value, which is included inside the 6-test
+primary Holm family). The initial single-pass output table
+`reports/tables/phase4_g12ec_hypotheses_holm.csv` (which mixed two secondary contrasts
+into a 7-test superiority family and omitted `H4` from Holm) is retained unaltered for
+cryptographic continuity in `phase4_g12ec_audit_receipt_v2.json` and is **superseded**
+for primary and exploratory reporting by `g12ec_primary_preregistered_hypotheses.csv` and
+`g12ec_exploratory_comparisons.csv` (leaving Gate 2 frozen `PROTOCOL.md` unmodified).
 
 | Hypothesis | Test Type | Comparison (`B - A`) | Metric | Value A | Value B | Delta | 95% Two-Sided CI (1-Sided NI Low) | `p_holm` (`B=1000` / `B=2500`) | Pre-Registered Verdict |
 | :--- | :--- | :--- | :--- | ---: | ---: | ---: | :--- | :--- | :--- |
@@ -189,11 +195,13 @@ and are explicitly tagged (`oof_threshold_scope = eval_5fold_oof_outside_N`) as
 3. **Demographic subgroup fairness (`sex` and `age_band`,
    [demographic_subgroup_fairness.md](tables/demographic_subgroup_fairness.md)):**
    - `L4 Arm S (pool)` improves point-estimate discrimination and calibration in every
-     sex and age stratum: `Female AUROC = 0.9825` (`[0.9783, 0.9866]`, `|CITL| =
+     known sex and age stratum: `Female AUROC = 0.9825` (`[0.9783, 0.9866]`, `|CITL| =
      0.173`), `Male AUROC = 0.9733` (`[0.9678, 0.9782]`, `|CITL| = 0.168`), `<50 AUROC
      = 0.9715` (`[0.9518, 0.9860]`, `|CITL| = 0.357`), `50 to 69 AUROC = 0.9722`
      (`[0.9662, 0.9785]`, `|CITL| = 0.183`), and `>=70 AUROC = 0.9776` (`[0.9719,
-     0.9823]`, `|CITL| = 0.196`).
+     0.9823]`, `|CITL| = 0.196`). The small `age_band = Unknown` stratum retained in
+     the CSV (mean `n = 38.2 to 43.5`) is excluded from subgroup fairness claims because
+     its small positive counts yield unstable calibration estimates.
    - Descriptively, the `<50` vs. `>=70` point-estimate AUROC gap narrows from `0.0204`
      under `L0` to `0.0061` under `L4 Arm S`, although `<50`'s wider 95% CI overlaps
      `>=70` (not statistically significant). Residual `<50` `|CITL|` (`0.357` vs.

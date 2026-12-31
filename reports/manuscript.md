@@ -59,13 +59,16 @@ decision thresholds (`p_t = 0.05`: `NB = 0.0777` `[0.0716, 0.0833]` vs. `Treat A
 0.1189`, gain `-0.0411` `[-0.0475, -0.0350]`), immediately reversed above Treat-All by
 `L2 BCTS` (`NB = 0.1419` `[0.1335, 0.1503]`) and maximized by `L4 Arm S` (`NB = 0.1597`
 `[0.1511, 0.1679]` at `p_t = 0.05`, declining to `0.1450` `[0.1361, 0.1532]` at
-`p_t = 0.50`). Post-lock development-cohort extensions confirm that adding post-hoc
-`BCTS` on top of budget-matched `85/15` early stopping + LR/WD grid rescues `L5`
-calibration (`p_holm = 0.012`; early stopping alone worsens `|CITL|`), yet 191x-smaller
-`L4 Arm S` maintains AUROC parity (`0.9914 to 0.9941` vs. `0.9905 to 0.9921`;
-`Chapman` `p_holm = 0.104`), and 3-seed training across 3 architectures (including
-0.92M-param 100% SSL-unseen `InceptionTime1D`) proves mean calibration collapse and
-7-parameter `BCTS` rescue (3.3x to 11.7x `|CITL|` reduction) are architecture-invariant.
+`p_t = 0.50`). Post-lock development-cohort extensions confirm that `L5_fair_es_bcts` (budget-matched
+`85/15` early stopping + LR/WD grid + post-hoc `BCTS`) significantly rescues `L5`
+calibration relative to fixed-schedule `L5_fixed_8ep` (`p_holm = 0.012`; early stopping
+alone worsens `|CITL|`, with descriptive raw-to-BCTS drops of `-0.4935` and `-0.7370`),
+yet 191x-smaller `L4 Arm S` maintains AUROC parity (`Chapman`: `L4_fixed` `0.9918`
+`p_holm = 0.104`, `L4_es_bcts` `0.9914` `p_holm = 0.486` vs. `0.9905`; `Ningbo` `K = 1`:
+`L4_es_bcts` `0.9941` vs. `0.9921`, `p_holm = 0.749`), and 3-seed training across 3
+architectures (including 0.92M-param 100% SSL-unseen `InceptionTime1D`) proves mean
+calibration collapse and 7-parameter `BCTS` rescue (3.3x to 11.7x `|CITL|` reduction)
+are architecture-invariant.
 
 **Conclusions:** Safe cross-hospital ECG deployment requires separating label-policy
 shift from acquisition shift, auditing subgroup calibration and clinical net benefit
@@ -298,11 +301,14 @@ on those 5-fold OOF cutoffs):
   both Treat-All and Treat-None across the full threshold range
   ([g12ec_decision_curves.png](figures/g12ec_decision_curves.png)).
 - **Subgroup fairness (`sex` and `age_band`):** `L4 Arm S` improves point-estimate
-  discrimination and calibration in every sex and age stratum: `Female AUROC = 0.9825`
-  (`[0.9783, 0.9866]`, `|CITL| = 0.173`), `Male AUROC = 0.9733` (`[0.9678, 0.9782]`,
-  `|CITL| = 0.168`), `<50 AUROC = 0.9715` (`[0.9518, 0.9860]`, `|CITL| = 0.357`),
-  `50 to 69 AUROC = 0.9722` (`[0.9662, 0.9785]`, `|CITL| = 0.183`), and `>=70 AUROC =
-  0.9776` (`[0.9719, 0.9823]`, `|CITL| = 0.196`). Descriptively, the `<50` vs. `>=70`
+  discrimination and calibration in every known sex and age stratum (`Female AUROC =
+  0.9825` `[0.9783, 0.9866]`, `|CITL| = 0.173`; `Male AUROC = 0.9733` `[0.9678,
+  0.9782]`, `|CITL| = 0.168`; `<50 AUROC = 0.9715` `[0.9518, 0.9860]`, `|CITL| = 0.357`;
+  `50 to 69 AUROC = 0.9722` `[0.9662, 0.9785]`, `|CITL| = 0.183`; `>=70 AUROC = 0.9776`
+  `[0.9719, 0.9823]`, `|CITL| = 0.196`; the small `age_band = Unknown` stratum in
+  `demographic_subgroup_fairness.csv`, mean `n = 38.2 to 43.5`, is excluded from
+  fairness claims due to unstable small-sample calibration estimates). Descriptively,
+  the `<50` vs. `>=70`
   point-estimate AUROC gap narrows from `0.0204` (`L0`) to `0.0061` (`L4 Arm S`),
   although `<50`'s wider 95% CI overlaps `>=70` (not statistically significant), and
   higher residual `<50` `|CITL|` is descriptive and consistent with lower arrhythmia
@@ -326,23 +332,31 @@ experiments ([phase5_mit_upgrades_report.md](phase5_mit_upgrades_report.md)):
      == pool_n`; note that `L5` intentionally received a larger search budget of 3
      configs x 12 to 20 epochs vs. 1 config x 10 epochs for `L4`, and post-hoc `BCTS`
      reused that same `15%` internal validation split) shows that `85/15` early stopping
-     + LR/WD grid *alone* (`L5_fair_es` raw) actually worsens `|CITL|` on
-     `Chapman-Shaoxing` (`0.6821 -> 0.8140`). Adding 7-parameter **post-hoc `BCTS`**
-     (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`) drives the entire calibration
-     rescue: `|CITL|` drops `-0.3616` (`0.6821 -> 0.3205`, `p_holm = 0.012`) and
-     `|Slope - 1|` drops 3.0x (`0.4149 -> 0.1366`) on `Chapman-Shaoxing` (`K = 3`), and
-     `-0.6425` (`0.9636 -> 0.3212`, `p_holm = 0.012`; `|Slope - 1|` `0.4879 -> 0.0714`)
-     on `Ningbo` (`K = 1`).
+     + LR/WD grid *alone* (`L5_fair_es` raw) actually worsens `|CITL|` relative to
+     `L5_fixed_8ep` on both `Chapman-Shaoxing` (`0.6821 -> 0.8140`) and `Ningbo`
+     (`0.9636 -> 1.0582`). Pairing that regime with 7-parameter **post-hoc `BCTS`**
+     (`L5_fair_es_bcts`; `T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`) drives the
+     entire calibration rescue: against the bootstrapped `L5_fixed_8ep` baseline,
+     `L5_fair_es_bcts` reduces `|CITL|` by `-0.3616` (`0.6821 -> 0.3205`, `p_holm =
+     0.012`) and `|Slope - 1|` 3.0x (`0.4149 -> 0.1366`) on `Chapman-Shaoxing` (`K = 3`),
+     and by `-0.6425` (`0.9636 -> 0.3212`, `p_holm = 0.012`; `|Slope - 1|` 6.8x,
+     `0.4879 -> 0.0714`) on `Ningbo` (`K = 1`); descriptively within the fair ES arm
+     (`L5_fair_es` raw -> `L5_fair_es_bcts`, unbootstrapped), `BCTS` lowers `|CITL|` by
+     `-0.4935` (`Chapman`) and `-0.7370` (`Ningbo`) and slope error 3.16x (`0.4316 ->
+     0.1366`) and 3.57x (`0.2550 -> 0.0714`).
    - Even against this generously tuned `L5 + BCTS` ceiling, 191x-smaller `L4 Arm S`
      (`446,982` params, IEEE-754 `fp32` merge diff `<= 7.63e-06`) maintains AUROC parity
-     (`0.9918` fixed / `0.9914` ES+BCTS vs. `0.9905` on `Chapman`: `delta = +0.0013`,
-     unadjusted 95% CI `[+0.0002, +0.0025]`, `p_raw = 0.026`, **non-significant after
-     Holm correction `p_holm = 0.104`**; `0.9941` vs. `0.9921` on `Ningbo` `K = 1`,
-     `p_holm = 0.440`) and achieves the lowest slope error on `Chapman` (`0.0782` vs.
+     on `Chapman` (`L4_arm_S_fixed` `0.9918` vs. `0.9905`: `delta = +0.0013`, unadjusted
+     95% CI `[+0.0002, +0.0025]`, `p_raw = 0.026`, **non-significant after Holm
+     correction `p_holm = 0.104`**; `L4_arm_S_es_bcts` `0.9914` vs. `0.9905`: `delta =
+     +0.0008`, `p_raw = 0.162`, `p_holm = 0.486`) and on `Ningbo` `K = 1`
+     (`L4_arm_S_es_bcts` `0.9941` vs. `0.9921`, `delta = +0.0020`, `p_raw = 0.150`,
+     `p_holm = 0.749`), while achieving the lowest slope error on `Chapman` (`0.0782` vs.
      `0.1366`).
    - On `Chapman-Shaoxing` (where upstream `LAFB/LPFB -> LBBB` taxonomy collapse
      requires feature-space re-alignment), `L3 Linear` trails `L5_fair_es_bcts` by
-     `-0.0043` AUROC (`p_holm = 0.012`) and `L4` by `-0.0055`, identifying precisely
+     `-0.0043` AUROC (`p_holm = 0.012`), `L4_arm_S_fixed` by `-0.0055`, and
+     `L4_arm_S_es_bcts` by `-0.0051`, identifying precisely
      when backbone LoRA adaptation adds representation value over a frozen head. On the
      single `Ningbo` `K = 1` draw (`N = 16,664`, point estimate without replicate
      variance), 100% SSL-unseen `XResNet1D101` with Fair ES+BCTS reaches `0.9942` AUROC
@@ -412,9 +426,9 @@ We explicitly document six methodological limitations to support transparent app
    supplementary Phase 5B multi-seed checkpoints (`XResNet1D101` and `ECG-JEPA FT` seeds
    `137` and `2026`) and Phase 5B per-record predictions were not archived from ephemeral
    Colab NVMe (summary tables, per-run rows, and historical SHA-256 digests are preserved
-   in `reports/tables/phase5b_multiseed_*`), whereas all 4 canonical `seed = 42`
+   in `reports/tables/phase5b_multiseed_*`), whereas all 3 canonical Phase 2 `seed = 42`
    checkpoints powering Phases 2 to 4 and locked `G12EC` plus all 3 `InceptionTime1D`
-   seeds are archived with verified SHA-256 digests for public release.
+   seeds (`6` files total) are archived with verified SHA-256 digests for public release.
 4. **Fixed-Schedule `L5` Without Internal Validation in Locked `G12EC` (Phase 4):**
    Strict zero-leakage budget accounting ran fixed schedules for `L3`, `L4`, and `L5`
    on `G12EC` without internal early stopping or post-hoc BCTS on `L5`, contributing
@@ -436,11 +450,11 @@ We explicitly document six methodological limitations to support transparent app
 
 ## 6. Reproducibility, Licensing, and Reporting Compliance
 
-All 6 hosted CC BY 4.0 source checkpoints (4 canonical `seed = 42` artifacts plus 3
-`InceptionTime1D` seeds, staged for Hugging Face `evertonresende/ecg-shift`, exact
-revision SHA to be pinned upon upload) and the 4 non-archived supplementary Phase 5B
-multi-seed runs (historical SHA-256 digests, regenerable via script, non-bit-exact) are
-inventoried in
+All 6 hosted CC BY 4.0 source checkpoints (3 canonical Phase 2 `seed = 42` artifacts
+plus all 3 `InceptionTime1D` seeds, staged for Hugging Face `evertonresende/ecg-shift`,
+exact revision SHA to be pinned upon upload) and the 4 non-archived supplementary Phase
+5B multi-seed checkpoints (`XResNet1D101` and `ECG-JEPA FT` seeds `137` and `2026`,
+historical SHA-256 digests, regenerable via script, non-bit-exact) are inventoried in
 [docs/model_cards/source_checkpoints_model_card.md](../docs/model_cards/source_checkpoints_model_card.md).
 Full TRIPOD+AI mapping: [docs/tripod_ai_checklist.md](../docs/tripod_ai_checklist.md).
 Data availability, exact PhysioNet versions, and CLI reproduction commands:

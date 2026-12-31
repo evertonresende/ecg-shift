@@ -539,7 +539,11 @@ def verify_wfdb_metadata_fidelity(
     original: wfdb.io.record.Record,
     reloaded: wfdb.io.record.Record,
 ) -> FlacMetadataFidelity:
-    """Verify full WFDB header metadata preservation across a storage roundtrip."""
+    """Verify core WFDB header metadata fields across a storage roundtrip.
+
+    Compares sampling frequency (fs), channel names, physical units, ADC gains,
+    baselines, and header comments between the original and reloaded records.
+    """
     orig_ch = original.metadata.channels or ()
     rt_ch = reloaded.metadata.channels or ()
     if len(orig_ch) != len(rt_ch):

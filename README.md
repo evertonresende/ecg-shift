@@ -60,17 +60,19 @@ storage validation.
      0.8395]`), and label-rich 5-fold OOF `Sens@Spec=95%` (evaluated on the holdout
      outside budget `N`: `0.9364`, 95% CI `[0.9274, 0.9450]`, achieved Spec `0.9497`).
    - **Fair `L5` ablation & 3-seed / 3-architecture verification on dev cohorts ([reports/phase5_mit_upgrades_report.md](reports/phase5_mit_upgrades_report.md)):**
-     Adding **post-hoc `BCTS`** on top of budget-matched `85/15` internal early
-     stopping + 3-config LR/WD grid significantly rescues `L5` calibration (`|CITL|`
-     `-0.362` on `Chapman`, `-0.642` on `Ningbo`, `p_holm = 0.012`; slope error down
-     3.0x to 6.8x; early stopping alone worsens `|CITL|`), yet 191x-smaller `L4 Arm S
-     (+ BCTS)` maintains AUROC parity (`0.9914 to 0.9918` vs. `0.9905` on `Chapman`,
-     `p_holm = 0.104`; `0.9941` vs. `0.9921` on `Ningbo` `K = 1`) and superior slope
-     calibration (`|Slope - 1| = 0.078` vs. `0.137`). Across 3 source seeds (`42, 137,
-     2026`) and 3 architectures including compact `0.92M`-param 100% `SSL-unseen`
-     `InceptionTime1D`, `PTB-XL` source SD is `0.0002 to 0.0013` and 7-parameter `L2
-     BCTS (N = 256)` slashes mean `|CITL|` 3.3x to 11.7x universally across every
-     architecture.
+     Pairing budget-matched `85/15` internal early stopping + 3-config LR/WD grid with
+     **post-hoc `BCTS`** (`L5_fair_es_bcts`) significantly rescues `L5` calibration
+     relative to fixed-schedule `L5_fixed_8ep` (`|CITL|` `-0.362` on `Chapman`, `-0.642`
+     on `Ningbo`, `p_holm = 0.012`; slope error down 3.0x to 6.8x; early stopping alone
+     worsens `|CITL|`, with descriptive raw-to-BCTS drops of `-0.494` / `-0.737`), yet
+     191x-smaller `L4 Arm S` maintains AUROC parity (`Chapman`: `L4_fixed` `0.9918`
+     `p_holm = 0.104`, `L4_es_bcts` `0.9914` `p_holm = 0.486` vs. `0.9905`; `Ningbo`
+     `K = 1`: `L4_es_bcts` `0.9941` vs. `0.9921`, `p_holm = 0.749`) and superior slope
+     calibration on `Chapman` (`|Slope - 1| = 0.078` vs. `0.137`). Across 3 source seeds
+     (`42, 137, 2026`) and 3 architectures including compact `0.92M`-param 100%
+     `SSL-unseen` `InceptionTime1D`, `PTB-XL` source SD is `0.0002 to 0.0013` and
+     7-parameter `L2 BCTS (N = 256)` slashes mean `|CITL|` 3.3x to 11.7x universally
+     across every architecture.
 2. **Mechanistic Separation of Label-Policy Shift vs. Signal Shift ([reports/phase1_report.md](reports/phase1_report.md), [reports/phase2_report.md](reports/phase2_report.md), [reports/phase3_report.md](reports/phase3_report.md)):**
    - Objective `wfdb.processing.xqrs` HR (validated on `4,995` `MIMIC-IV-ECG` subjects:
      Spearman `rho = 0.9806`, median AE `0.52 bpm`) proved a ~7 bpm `SB` threshold
@@ -144,7 +146,7 @@ for exact Phase 0 to Phase 5 commands.
 - Code: MIT License ([LICENSE](LICENSE)). No GPL-3.0 code copied.
 - Model weights (pending public upload): 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` +
   upstream `ECG-JEPA` pretrained strictly on CC BY 4.0 `ecg-arrhythmia 1.0.0` and
-  `CODE-15%`). Six verified `.safetensors` source checkpoints (all 4 canonical
+  `CODE-15%`). Six verified `.safetensors` source checkpoints (all 3 canonical Phase 2
   `seed = 42` checkpoints powering Phases 2 to 4 and locked `G12EC`, plus all 3
   `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests pending
   upload to Hugging Face (`evertonresende/ecg-shift`); 4 supplementary Phase 5B

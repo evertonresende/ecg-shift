@@ -22,8 +22,8 @@ local NVMe storage.
 - **Model Weights (100% CC BY 4.0 Lineage, Pending Public Upload):** Trained strictly
   on `PTB-XL 1.0.3` plus upstream `ECG-JEPA` pretrained on `ecg-arrhythmia 1.0.0` and
   `CODE-15%`. `MIMIC-IV-ECG` (ODbL v1.0) is strictly excluded from training, tuning,
-  and calibration. Six verified `.safetensors` source checkpoints (all 4 canonical
-  `seed = 42` checkpoints used across Phases 2 to 4 and locked `G12EC`, plus all 3
+  and calibration. Six verified `.safetensors` source checkpoints (all 3 canonical Phase
+  2 `seed = 42` checkpoints used across Phases 2 to 4 and locked `G12EC`, plus all 3
   `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests pending
   upload to Hugging Face (`evertonresende/ecg-shift`, exact revision SHA to be pinned
   after upload). Note that `ecg_jepa_lp_head_ptbxl.safetensors` stores only the
@@ -110,3 +110,10 @@ uv run python scripts/render_publication_figures.py --repo-dir . --scratch-dir <
 - Single-pass execution receipt: [reports/tables/phase4_g12ec_audit_receipt.json](../reports/tables/phase4_g12ec_audit_receipt.json)
 - Enriched code, prediction-parquet, and table SHA-256 addendum:
   [reports/tables/phase4_g12ec_audit_receipt_v2.json](../reports/tables/phase4_g12ec_audit_receipt_v2.json)
+- Superseded initial Holm table note:
+  [reports/tables/phase4_g12ec_hypotheses_holm.csv](../reports/tables/phase4_g12ec_hypotheses_holm.csv)
+  is preserved unmodified for cryptographic continuity in `receipt_v2` and is
+  **superseded** by the separated 6-test primary family
+  [g12ec_primary_preregistered_hypotheses.csv](../reports/tables/g12ec_primary_preregistered_hypotheses.csv)
+  and exploratory table
+  [g12ec_exploratory_comparisons.csv](../reports/tables/g12ec_exploratory_comparisons.csv).

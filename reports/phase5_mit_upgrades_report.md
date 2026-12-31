@@ -55,40 +55,50 @@ seeds (`42, 137, 2026`, `rep = 0`), explaining minor point-estimate differences 
 | `Chapman-Shaoxing` (`K=3`) | `ecg_jepa_L5_fixed_8ep` | 85,379,334 | 0.9909 +/- 0.0020 | **0.8916** | 0.0099 | 0.0083 | 0.6821 | 0.4149 |
 | `Chapman-Shaoxing` (`K=3`) | `ecg_jepa_L5_fair_es` (raw) | 85,379,334 | 0.9905 +/- 0.0025 | 0.8875 | 0.0101 | 0.0086 | 0.8140 | 0.4316 |
 | `Chapman-Shaoxing` (`K=3`) | `ecg_jepa_L5_fair_es_bcts` | 85,379,334 | 0.9905 +/- 0.0025 | 0.8875 | 0.0098 | 0.0060 | 0.3205 | 0.1366 |
+| `Chapman-Shaoxing` (`K=3`) | `xresnet_L5_fair_es` (raw) | 33,045,766 | 0.9884 +/- 0.0019 | 0.8817 | 0.0121 | 0.0087 | 0.5237 | 0.2592 |
 | `Chapman-Shaoxing` (`K=3`) | `xresnet_L5_fair_es_bcts` | 33,045,766 | 0.9884 +/- 0.0019 | 0.8817 | 0.0118 | 0.0070 | 0.3313 | 0.1816 |
 | `Ningbo` (`K=1`) | `ecg_jepa_L3_linear` | 4,614 | 0.9922 | 0.9090 | 0.0085 | 0.0049 | 0.2895 | 0.1620 |
 | `Ningbo` (`K=1`) | `ecg_jepa_L4_arm_S_fixed` | 446,982 | 0.9937 | 0.9250 | 0.0067 | 0.0042 | 0.3841 | 0.2935 |
 | `Ningbo` (`K=1`) | `ecg_jepa_L4_arm_S_es_bcts` | 446,982 | 0.9941 | 0.9219 | 0.0067 | 0.0027 | 0.2916 | 0.0754 |
 | `Ningbo` (`K=1`) | `ecg_jepa_L5_fixed_8ep` | 85,379,334 | 0.9920 | 0.9247 | 0.0069 | 0.0059 | 0.9636 | 0.4879 |
+| `Ningbo` (`K=1`) | `ecg_jepa_L5_fair_es` (raw) | 85,379,334 | 0.9921 | 0.9261 | 0.0073 | 0.0060 | 1.0582 | 0.2550 |
 | `Ningbo` (`K=1`) | `ecg_jepa_L5_fair_es_bcts` | 85,379,334 | 0.9921 | **0.9261** | **0.0064** | **0.0025** | 0.3212 | **0.0714** |
+| `Ningbo` (`K=1`) | `xresnet_L5_fair_es` (raw) | 33,045,766 | **0.9942** | 0.9210 | 0.0078 | 0.0048 | 0.4582 | 0.3278 |
 | `Ningbo` (`K=1`) | `xresnet_L5_fair_es_bcts` | 33,045,766 | **0.9942** | 0.9210 | 0.0075 | 0.0027 | **0.1964** | 0.0835 |
 
 ### Key Conclusions from Experiment 5A
 
 1. **Post-hoc `BCTS` (not early stopping + LR/WD sweep alone) rescues `L5` calibration:**
-   On `Chapman-Shaoxing`, `85/15` early stopping + LR/WD grid *without* `BCTS`
-   (`L5_fair_es` raw) actually worsens `|CITL|` relative to fixed-schedule `L5`
-   (`0.6821 -> 0.8140`, `|Slope - 1| = 0.4316`). Adding 7-parameter post-hoc `BCTS`
-   (`T = 1.53 to 1.80` on `Chapman`, `1.30` on `Ningbo`) drives the entire calibration
-   rescue, slashing `L5` `|CITL|` significantly on both cohorts (`-0.3616`, 95% CI
-   `[-0.5739, -0.1985]`, `p_holm = 0.012` on `Chapman`; `-0.6425`, CI `[-0.9427,
-   -0.4294]`, `p_holm = 0.012` on `Ningbo`) and reducing slope error 3.0x to 6.8x
-   (`0.415 -> 0.137` and `0.488 -> 0.071`).
+   On both cohorts, `85/15` early stopping + LR/WD grid *without* `BCTS` (`L5_fair_es`
+   raw) actually worsens `|CITL|` relative to fixed-schedule `L5_fixed_8ep` (`0.6821 ->
+   0.8140` on `Chapman-Shaoxing`; `0.9636 -> 1.0582` on `Ningbo`). Pairing that regime
+   with 7-parameter post-hoc `BCTS` (`L5_fair_es_bcts`; `T = 1.53 to 1.80` on `Chapman`,
+   `1.30` on `Ningbo`) drives the entire calibration rescue: relative to the
+   bootstrapped `L5_fixed_8ep` baseline, `L5_fair_es_bcts` slashes `|CITL|` significantly
+   on both cohorts (`-0.3616`, 95% CI `[-0.5739, -0.1985]`, `p_holm = 0.012` on
+   `Chapman`; `-0.6425`, CI `[-0.9427, -0.4294]`, `p_holm = 0.012` on `Ningbo`) and
+   cuts slope error 3.0x to 6.8x (`0.4149 -> 0.1366` and `0.4879 -> 0.0714`). Within the
+   fair ES arm itself (`L5_fair_es` raw -> `L5_fair_es_bcts`), the descriptive
+   (unbootstrapped) `BCTS` reduction is even larger (`|CITL|` `-0.4935` on `Chapman` and
+   `-0.7370` on `Ningbo`; slope error down 3.16x `0.4316 -> 0.1366` and 3.57x `0.2550 ->
+   0.0714`).
 2. **Even against this generously tuned `L5 + BCTS`, 191x-smaller `L4 Arm S` maintains AUROC parity and superior slope calibration:**
    On `Chapman-Shaoxing`, `ecg_jepa_L4_arm_S_fixed` (`0.9918`) matches/slightly leads
    `L5_fair_es_bcts` (`0.9905`; `delta = +0.0013`, unadjusted 95% CI `[+0.0002,
    +0.0025]`, `p_raw = 0.026`, **non-significant after Holm correction `p_holm =
-   0.104`**), while `L4_arm_S_es_bcts` achieves `0.9914` AUROC, lower `|CITL|`
-   (`0.2890` vs. `0.3205`), and the lowest slope error (`0.0782` vs. `0.1366`), with
-   IEEE-754 `fp32` merge parity `<= 7.63e-06`. On `Ningbo` (`K = 1` single draw, no
+   0.104`**), while `L4_arm_S_es_bcts` achieves `0.9914` AUROC (`delta = +0.0008`, CI
+   `[-0.0003, +0.0019]`, `p_raw = 0.162`, `p_holm = 0.486`), lower `|CITL|` (`0.2890`
+   vs. `0.3205`, `p_holm = 0.486`), and the lowest slope error (`0.0782` vs. `0.1366`),
+   with IEEE-754 `fp32` merge parity `<= 7.63e-06`. On `Ningbo` (`K = 1` single draw, no
    replicate SD), `L4_arm_S_es_bcts` reaches `0.9941` vs. `L5_fair_es_bcts` `0.9921`
-   (`delta = +0.0020`, CI `[-0.0005, +0.0056]`, `p_holm = 0.440`).
+   (`delta = +0.0020`, CI `[-0.0005, +0.0056]`, `p_raw = 0.150`, `p_holm = 0.749`).
 3. **Clarifying when `L4` beats frozen `L3` vs. when `L3` suffices:**
    On `Chapman-Shaoxing` (where upstream `LAFB/LPFB -> LBBB` taxonomy collapse demands
    representation shift), `L3 Linear` trails `L5_fair_es_bcts` by `-0.0043` AUROC
-   (`p_holm = 0.012`) and `L4` by `-0.0055`, demonstrating a real representation-shift
-   gain from LoRA. On `Ningbo` (cleaner 5-class taxonomy, `K = 1`), `L3` (`0.9922`)
-   matches `L5_fair_es_bcts` (`0.9921`, `p_holm = 1.0`).
+   (`p_holm = 0.012`), `L4_arm_S_fixed` by `-0.0055`, and `L4_arm_S_es_bcts` by
+   `-0.0051`, demonstrating a real representation-shift gain from LoRA. On `Ningbo`
+   (cleaner 5-class taxonomy, `K = 1`), `L3` (`0.9922`) matches `L5_fair_es_bcts`
+   (`0.9921`, `p_holm = 1.0`).
 4. **High-budget SSL-unseen CNN ceiling (`Ningbo`, `K = 1`):**
    On the single `N = 16,664` `Ningbo` draw (`K = 1`, point estimate without replicate
    variance), clean-room 100% SSL-unseen `XResNet1D101` with Fair ES+BCTS reaches

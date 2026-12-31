@@ -790,7 +790,9 @@ def run_experiment_5b_multiseed_and_3rd_arch(
         flush=True,
     )
     t0 = time.perf_counter()
-    ptb_priors = np.mean(ptb_train.labels, axis=0)
+    ptb_priors = np.sum(ptb_train.labels * ptb_train.masks, axis=0) / np.maximum(
+        np.sum(ptb_train.masks, axis=0), 1.0
+    )
     chap_draws = {
         d.budget: d
         for d in generate_paired_target_draws(
