@@ -14,6 +14,7 @@ storage validation.
 - **Track B Storage Validation Package (`MIT-LCP/wfdb-python#1090`, merged):** [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md) · [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md)
 - **Pre-Registration Protocol (Repo-Local Gate 2 Lock):** [PROTOCOL.md](PROTOCOL.md) · [configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json)
 - **CC BY 4.0 Source Checkpoints (Hugging Face):** [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned revision `b15d47dffde9e799cd3120a35edd9452510780d9`) · [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md)
+- **Archival Release & Zenodo DOI (`v1.0.0`):** [10.5281/zenodo.25852878](https://doi.org/10.5281/zenodo.25852878) · Concept DOI [10.5281/zenodo.25852877](https://doi.org/10.5281/zenodo.25852877)
 - **TRIPOD+AI & Reproducibility Docs:** [docs/tripod_ai_checklist.md](docs/tripod_ai_checklist.md) · [docs/data_availability_and_reproducibility.md](docs/data_availability_and_reproducibility.md)
 
 ## Scope
@@ -42,7 +43,8 @@ storage validation.
 
 1. **Pre-Registered Locked External Evaluation on `G12EC` (`n = 10,277` QA-valid, strictly SSL-unseen, [reports/phase4_g12ec_report.md](reports/phase4_g12ec_report.md)):**
    - Executed strictly once after repo-local Gate 2 cryptographic freeze (tamper-evident
-     in git history prior to external Zenodo DOI archival;
+     in git history prior to external Zenodo archival; release `v1.0.0` archived at
+     [10.5281/zenodo.25852878](https://doi.org/10.5281/zenodo.25852878),
      [phase4_g12ec_audit_receipt.json](reports/tables/phase4_g12ec_audit_receipt.json),
      enriched hash addendum [phase4_g12ec_audit_receipt_v2.json](reports/tables/phase4_g12ec_audit_receipt_v2.json)).
    - **All four pre-registered primary hypotheses confirmed** (strictly separated

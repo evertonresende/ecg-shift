@@ -440,8 +440,10 @@ We explicitly document six methodological limitations to support transparent app
    fewer trainable parameters.
 5. **Repo-Local Cryptographic Pre-Registration:** `configs/frozen_g12ec_lock.json` and
    `phase4_g12ec_audit_receipt_v2.json` establish tamper-evident SHA-256 verification
-   within git history, but do not replace an externally timestamped registry (such as
-   OSF or Zenodo DOI) until public archival release.
+   within git history prior to public archival (`v1.0.0` archived on Zenodo at
+   `10.5281/zenodo.25852878`, Concept DOI `10.5281/zenodo.25852877`), though the Gate 2
+   lock itself was repo-local rather than registered on an external timestamped registry
+   before execution.
 6. **Single Source Institution and Adult Predominance:** All supervised source models
    were trained on `PTB-XL` (>99.3% adult), and excluding `1,576` flat-precordial
    pediatric `Ningbo` records improves 8-lead signal integrity while restricting
@@ -461,4 +463,5 @@ historical SHA-256 digests, regenerable via script, non-bit-exact) are inventori
 Full TRIPOD+AI mapping: [docs/tripod_ai_checklist.md](../docs/tripod_ai_checklist.md).
 Data availability, exact PhysioNet versions, and CLI reproduction commands:
 [docs/data_availability_and_reproducibility.md](../docs/data_availability_and_reproducibility.md).
-Citation metadata: [CITATION.cff](../CITATION.cff).
+Citation metadata and Zenodo archival DOI (`v1.0.0`: `https://doi.org/10.5281/zenodo.25852878`;
+Concept DOI: `https://doi.org/10.5281/zenodo.25852877`): [CITATION.cff](../CITATION.cff).

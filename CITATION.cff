@@ -3,6 +3,16 @@ title: "ecg-shift: Cross-Hospital 12-Lead ECG Distribution Shift, Label-Budgeted
 message: "If you use this benchmark, code, or CC BY 4.0 source checkpoints in research, please cite it using the metadata below (6 verified source checkpoints are hosted on Hugging Face at https://huggingface.co/evertonresende/ecg-shift, revision b15d47dffde9e799cd3120a35edd9452510780d9; 4 supplementary Phase 5B checkpoints for seeds 137 and 2026 are script-reproducible)."
 type: software
 license: MIT
+version: "1.0.0"
+date-released: "2026-12-31"
+doi: "10.5281/zenodo.25852877"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25852877"
+    description: "Zenodo Concept DOI (resolves to latest archived release)"
+  - type: doi
+    value: "10.5281/zenodo.25852878"
+    description: "Zenodo Version DOI for release v1.0.0"
 authors:
   - family-names: Resende
     given-names: Everton
