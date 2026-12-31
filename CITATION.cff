@@ -6,6 +6,7 @@ license: MIT
 authors:
   - family-names: Resende
     given-names: Everton
+    orcid: "https://orcid.org/0009-0004-6280-6752"
 repository-code: "https://github.com/evertonresende/ecg-shift"
 keywords:
   - electrocardiogram
