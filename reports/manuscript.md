@@ -428,7 +428,8 @@ We explicitly document six methodological limitations to support transparent app
    Colab NVMe (summary tables, per-run rows, and historical SHA-256 digests are preserved
    in `reports/tables/phase5b_multiseed_*`), whereas all 3 canonical Phase 2 `seed = 42`
    checkpoints powering Phases 2 to 4 and locked `G12EC` plus all 3 `InceptionTime1D`
-   seeds (`6` files total) are archived with verified SHA-256 digests for public release.
+   seeds (`6` files total) are publicly archived with verified SHA-256 digests on Hugging
+   Face (`evertonresende/ecg-shift`, revision `b15d47dffde9e799cd3120a35edd9452510780d9`).
 4. **Fixed-Schedule `L5` Without Internal Validation in Locked `G12EC` (Phase 4):**
    Strict zero-leakage budget accounting ran fixed schedules for `L3`, `L4`, and `L5`
    on `G12EC` without internal early stopping or post-hoc BCTS on `L5`, contributing
@@ -451,8 +452,9 @@ We explicitly document six methodological limitations to support transparent app
 ## 6. Reproducibility, Licensing, and Reporting Compliance
 
 All 6 hosted CC BY 4.0 source checkpoints (3 canonical Phase 2 `seed = 42` artifacts
-plus all 3 `InceptionTime1D` seeds, staged for Hugging Face `evertonresende/ecg-shift`,
-exact revision SHA to be pinned upon upload) and the 4 non-archived supplementary Phase
+plus all 3 `InceptionTime1D` seeds, publicly hosted on Hugging Face at
+`https://huggingface.co/evertonresende/ecg-shift`, pinned revision SHA
+`b15d47dffde9e799cd3120a35edd9452510780d9`) and the 4 non-archived supplementary Phase
 5B multi-seed checkpoints (`XResNet1D101` and `ECG-JEPA FT` seeds `137` and `2026`,
 historical SHA-256 digests, regenerable via script, non-bit-exact) are inventoried in
 [docs/model_cards/source_checkpoints_model_card.md](../docs/model_cards/source_checkpoints_model_card.md).

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "ecg-shift: Cross-Hospital 12-Lead ECG Distribution Shift, Label-Budgeted Adaptation, and wfdb v7 FLAC Storage Validation"
-message: "If you use this benchmark, code, or CC BY 4.0 source checkpoints in research, please cite it using the metadata below (6 verified source checkpoints are staged locally pending Hugging Face release; 4 supplementary Phase 5B checkpoints for seeds 137 and 2026 are script-reproducible)."
+message: "If you use this benchmark, code, or CC BY 4.0 source checkpoints in research, please cite it using the metadata below (6 verified source checkpoints are hosted on Hugging Face at https://huggingface.co/evertonresende/ecg-shift, revision b15d47dffde9e799cd3120a35edd9452510780d9; 4 supplementary Phase 5B checkpoints for seeds 137 and 2026 are script-reproducible)."
 type: software
 license: MIT
 authors:

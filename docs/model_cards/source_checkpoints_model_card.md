@@ -14,9 +14,10 @@ early-stopped on fold 9 `n = 2,183`) and logged in
 - **Author & ORCID:** Everton Resende (`https://orcid.org/0009-0004-6280-6752`)
 - **Distribution status:** **6 verified CC BY 4.0 `.safetensors` files** (all 3 canonical
   Phase 2 `seed = 42` checkpoints used across Phases 2 to 4 and the locked `G12EC`
-  evaluation, plus all 3 `InceptionTime1D` seeds) are staged locally with verified
-  SHA-256 digests pending public upload to Hugging Face (`evertonresende/ecg-shift`). The exact Hugging
-  Face commit SHA will be pinned in this card and `reports/manuscript.md` after upload.
+  evaluation, plus all 3 `InceptionTime1D` seeds) are publicly hosted on Hugging Face at
+  [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned
+  commit SHA `b15d47dffde9e799cd3120a35edd9452510780d9`, verified against
+  `SHA256SUMS.txt` and remote LFS SHA-256 digests).
   Four supplementary Phase 5B multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds
   `137` and `2026`) were not archived from ephemeral Colab NVMe and are tracked separately
   in Table 1B below. Exact filenames are preserved without renaming because `PROTOCOL.md`

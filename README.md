@@ -13,7 +13,8 @@ storage validation.
 - **Track A Manuscript (Clinical-Methodological Study, IMRaD + Limitations):** [reports/manuscript.md](reports/manuscript.md)
 - **Track B Storage Validation Package (`MIT-LCP/wfdb-python#1090`, merged):** [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md) · [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md)
 - **Pre-Registration Protocol (Repo-Local Gate 2 Lock):** [PROTOCOL.md](PROTOCOL.md) · [configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json)
-- **TRIPOD+AI & Reproducibility Docs:** [docs/tripod_ai_checklist.md](docs/tripod_ai_checklist.md) · [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md) · [docs/data_availability_and_reproducibility.md](docs/data_availability_and_reproducibility.md)
+- **CC BY 4.0 Source Checkpoints (Hugging Face):** [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned revision `b15d47dffde9e799cd3120a35edd9452510780d9`) · [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md)
+- **TRIPOD+AI & Reproducibility Docs:** [docs/tripod_ai_checklist.md](docs/tripod_ai_checklist.md) · [docs/data_availability_and_reproducibility.md](docs/data_availability_and_reproducibility.md)
 
 ## Scope
 
@@ -144,12 +145,13 @@ for exact Phase 0 to Phase 5 commands.
 ## Licenses & Non-Clinical Notice
 
 - Code: MIT License ([LICENSE](LICENSE)). No GPL-3.0 code copied.
-- Model weights (pending public upload): 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` +
+- Model weights: 100% CC BY 4.0 lineage (`PTB-XL 1.0.3` +
   upstream `ECG-JEPA` pretrained strictly on CC BY 4.0 `ecg-arrhythmia 1.0.0` and
   `CODE-15%`). Six verified `.safetensors` source checkpoints (all 3 canonical Phase 2
   `seed = 42` checkpoints powering Phases 2 to 4 and locked `G12EC`, plus all 3
-  `InceptionTime1D` seeds) are staged locally with verified SHA-256 digests pending
-  upload to Hugging Face (`evertonresende/ecg-shift`); 4 supplementary Phase 5B
+  `InceptionTime1D` seeds) are publicly hosted on Hugging Face at
+  [evertonresende/ecg-shift](https://huggingface.co/evertonresende/ecg-shift) (pinned
+  revision `b15d47dffde9e799cd3120a35edd9452510780d9`); 4 supplementary Phase 5B
   multi-seed runs (`XResNet1D101` and `ECG-JEPA FT` seeds `137, 2026`) were not archived
   and remain documented by historical SHA-256 and reproducible via script (non-bit-exact).
   See [docs/model_cards/source_checkpoints_model_card.md](docs/model_cards/source_checkpoints_model_card.md).
