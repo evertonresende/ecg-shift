@@ -10,6 +10,7 @@ Benchmark for cross-hospital 12-lead ECG distribution shift, label-budgeted doma
 adaptation, clinical utility/fairness auditing, and `wfdb` v7 FLAC (`#1090`) lossless
 storage validation.
 
+- **Technical Write-Up (Blog, EN / PT):** [evertonresende.com/en/blog/ecg-shift-cross-hospital-ecg-adaptation](https://evertonresende.com/en/blog/ecg-shift-cross-hospital-ecg-adaptation) · [PT-BR](https://evertonresende.com/blog/ecg-shift-cross-hospital-ecg-adaptation)
 - **Track A Manuscript (Clinical-Methodological Study, IMRaD + Limitations):** [reports/manuscript.md](reports/manuscript.md)
 - **Track B Storage Validation Package (`MIT-LCP/wfdb-python#1090`, merged):** [reports/track_b_wfdb_flac_report.md](reports/track_b_wfdb_flac_report.md) · [docs/wfdb_pr1090_benchmark_comment.md](docs/wfdb_pr1090_benchmark_comment.md)
 - **Pre-Registration Protocol (Repo-Local Gate 2 Lock):** [PROTOCOL.md](PROTOCOL.md) · [configs/frozen_g12ec_lock.json](configs/frozen_g12ec_lock.json)
