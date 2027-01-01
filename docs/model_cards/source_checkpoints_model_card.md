@@ -108,10 +108,12 @@ kernels). Any future re-training should be published as a separate replication a
    trained on `PTB-XL` reflect `PTB-XL`'s ~50 bpm effective threshold for `SB`. Deploying
    uncalibrated `L0` probabilities at `p >= 0.5` on hospitals enforcing `< 60 bpm` misses
    **97.0% (`G12EC`) to 98.1% (`Chapman-Shaoxing`)** of `SB` cases inside the 50 to 60
-   bpm zone (accounting for **93.6% to 96.0%** of all zero-shot `SB` false negatives).
+   bpm zone (comprising **93.6% to 96.0%** of all zero-shot `SB` false negatives).
 2. **SSL exposure asymmetry:** `ECG-JEPA`'s upstream SSL backbone saw `ecg-arrhythmia 1.0.0`
-   (`Chapman-Shaoxing` and `Ningbo`) during self-supervised pretraining. `G12EC` is strictly
-   SSL-unseen and label-unseen; `XResNet1D101` and `InceptionTime1D` are 100% SSL-unseen
+   (`Chapman-Shaoxing` and `Ningbo`) during self-supervised pretraining. `G12EC` was
+   excluded from upstream SSL pretraining weights and label-unseen during `ecg-shift`
+   development (though Kim [2027] evaluated `G12EC` as a downstream labeled benchmark);
+   `XResNet1D101` and `InceptionTime1D` are 100% independently designed and SSL-unseen
    across all target cohorts.
 3. **Demographic and hardware shifts:** Site fingerprints remain linearly recoverable from
    frozen embeddings (`62.9%` to `68.3%` 4-hospital accuracy). Always audit demographic
