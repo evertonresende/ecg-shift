@@ -1,12 +1,14 @@
-Thank you for landing `#1090` and shipping automatic multi-file FLAC splitting in
-`wfdb 7.0.0` (`commit c22b3e0`). We ran an independent clinical validation of WFDB
-format `516` across **26,799 clinical 12-lead 500 Hz ECGs** (`21,799` `PTB-XL 1.0.3` +
-`5,000` unique-subject `MIMIC-IV-ECG 1.0`, `1.608` billion 16-bit samples), together
-with a **2,000-record multi-codec + cold-cache benchmark** (`wfdb 16`, `wfdb 212`,
-`gzip-6`, `zstd-3`, `wfdb 516`, and raw `soundfile` FLAC levels `0.0/0.5/1.0`) and
-edge-case regression tests.
+Following up on `#1090` (merged in `wfdb 7.0.0`, commit `c22b3e0`), I ran a full-scale
+clinical validation of WFDB format `516` across **26,799 clinical 12-lead 500 Hz ECGs**
+(`21,799` `PTB-XL 1.0.3` + `5,000` unique-subject `MIMIC-IV-ECG 1.0`, `1.608` billion
+16-bit samples), together with a **2,000-record multi-codec + cold-cache benchmark**
+(`wfdb 16`, `wfdb 212`, `gzip-6`, `zstd-3`, `wfdb 516`, and raw `soundfile` FLAC levels
+`0.0/0.5/1.0`) and edge-case regression tests.
 
-### Key Highlights for `wfdb 7.0.0` Maintainers
+*(Measured on `wfdb 7.0.0` `c22b3e0` on local NVMe, prior to the `7.2.x` remote HTTP/S3
+FLAC reading updates in `#1102` / `#1120`.)*
+
+### Key Highlights for `wfdb` Maintainers
 
 1. **Why format `516` matters over legacy 12-bit `wfdb 212` (`40.9%` `PTB-XL` overflow):**
    Across `1,000` `PTB-XL` records (`1000 ADU/mV`), `40.9%` (`409 / 1,000`) exceed the
@@ -91,17 +93,17 @@ Notes: `wfdb_212` ratio and latency reflect only the `591` (`PTB-XL`) and `998`
    emit per-record `UserWarning` in `wfdb/io/_header.py` during batch ingestion while
    decoding signals cleanly.
 
-### Minimal Local Reproduction (in `ecg-shift`)
+### Minimal Local Reproduction (in [`evertonresende/ecg-shift`](https://github.com/evertonresende/ecg-shift))
 
 ```sh
+git clone https://github.com/evertonresende/ecg-shift.git
+cd ecg-shift
 uv sync --locked --group dev
 uv run pytest tests/test_wfdb_io.py tests/test_mit_upgrades.py -v
 ```
 
-Full standalone report and tables in the `ecg-shift` repository:
-`reports/track_b_wfdb_flac_report.md`,
-`reports/tables/flac516_benchmark_summary.md`,
-`reports/tables/track_b_flac_tails.md`,
-`reports/tables/track_b_mimic_projection_ci.md`,
-`reports/tables/track_b_codec_comparison_summary.md`, and
-`reports/figures/track_b_codec_comparison.png`.
+Full standalone report, tables, and figure (archived at Zenodo DOI [`10.5281/zenodo.25852878`](https://doi.org/10.5281/zenodo.25852878)):
+
+- Report: [`reports/track_b_wfdb_flac_report.md`](https://github.com/evertonresende/ecg-shift/blob/main/reports/track_b_wfdb_flac_report.md)
+- Tables: [`flac516_benchmark_summary.md`](https://github.com/evertonresende/ecg-shift/blob/main/reports/tables/flac516_benchmark_summary.md) · [`track_b_flac_tails.md`](https://github.com/evertonresende/ecg-shift/blob/main/reports/tables/track_b_flac_tails.md) · [`track_b_mimic_projection_ci.md`](https://github.com/evertonresende/ecg-shift/blob/main/reports/tables/track_b_mimic_projection_ci.md) · [`track_b_codec_comparison_summary.md`](https://github.com/evertonresende/ecg-shift/blob/main/reports/tables/track_b_codec_comparison_summary.md)
+- Figure: [`reports/figures/track_b_codec_comparison.png`](https://github.com/evertonresende/ecg-shift/blob/main/reports/figures/track_b_codec_comparison.png)
