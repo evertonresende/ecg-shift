@@ -2,7 +2,8 @@
 
 This standalone engineering report provides an empirical, bit-exact, and multi-codec
 validation of lossless FLAC storage (WFDB format `516`, merged in `MIT-LCP/wfdb-python`
-PR `#1090` on `2026-12-27`, commit `c22b3e0`, version `7.0.0`) across **26,799 clinical
+PR `#1090` on `2026-12-27`, commit `c22b3e0`, released in `wfdb 7.1.0`; package metadata
+still reported `7.0.0` at `c22b3e0`) across **26,799 clinical
 12-lead ECG records** from two PhysioNet repositories: all **21,799** high-resolution
 `500 Hz` records of `PTB-XL 1.0.3` and a deterministic **5,000-subject** subset
 (`seed = 42`, earliest study per unique `subject_id`) of `MIMIC-IV-ECG 1.0`.
@@ -54,9 +55,9 @@ Full summary, tail, stratified, and bootstrap projection tables:
   Projecting our measured `5,000` unique-subject `MIMIC-IV-ECG` sample (`seed = 42`,
   `5,000`-replicate bootstrap) onto the complete **800,035-record `MIMIC-IV-ECG 1.0`**
   archive yields a **projected** reduction of raw uncompressed 12-lead storage from
-  **`96.51 GB`** down to **`22.28 GB` lossless (95% bootstrap CI `[22.17, 22.39] GB`,
+  **`96.51 GB`** (`10^9` bytes) down to **`22.28 GB` lossless (95% bootstrap CI `[22.17, 22.39] GB`,
   overall ratio `4.331x` `[4.310x, 4.352x]`, `76.91%` savings `[76.80%, 77.02%]`)**,
-  saving approximately **74.2 GB** per mirror while preserving exact digital ADC integers
+  saving approximately **74.2 GB** (`10^9` bytes) per mirror while preserving exact digital ADC integers
   and missing-sample masks. Note that this is a statistical projection assuming the
   earliest-study-per-subject sample is representative of repeat studies across the archive.
 
@@ -92,7 +93,10 @@ POSIX_FADV_DONTNEED)` advisory hint, 1 cold read per record on local NVMe), Expe
 
 Note: `wfdb_212` ratio and latency columns summarize only the `591 / 1,000` (`PTB-XL`)
 and `998 / 1,000` (`MIMIC-IV-ECG`) records whose sample amplitudes fit within 12-bit
-signed range (`[-2048, +2047]`). Raw `flac_level_*` rows encode/decode raw 16-bit
+signed range (`[-2048, +2047]`). `wfdb_16_gzip_l6` and `wfdb_16_zstd_l3` rows time
+in-memory decompression of the `.hea`+`.dat` bundle only (no `wfdb.read_record`), so
+their read latencies are not comparable to the `wfdb_*` rows; `Metadata Exact` reflects
+byte-equality of the bundle there. Raw `flac_level_*` rows encode/decode raw 16-bit
 arrays via `soundfile` without writing or reading a WFDB `.hea` file, so `Metadata
 Exact` is `N/A`.
 
@@ -115,11 +119,11 @@ Four concrete engineering conclusions follow directly from this table:
    (`MIMIC-IV-ECG`: `3.66 -> 4.01 ms`) to `+0.39 ms` (`PTB-XL`: `3.62 -> 4.01 ms`) to
    `wfdb_flac_516` median read time (cold p99 `5.73 to 5.88 ms`).
 4. **End-to-end WFDB read pipeline vs. raw `soundfile` decode:** End-to-end
-   `wfdb.read_record` (`4.01 ms` cold p50) takes ~`2.0 ms` longer than raw `soundfile`
-   FLAC array decoding (`1.84 to 1.98 ms` cold p50 across compression levels `0.0` to
-   `1.0`), reflecting full WFDB `.hea` parsing, metadata object construction, multi-file
-   channel assembly, and Python wrapper dispatch rather than libFLAC decode alone.
-   Increasing raw FLAC compression level from `0.0` to `1.0` adds `1.06 to 1.46 ms`
+   `wfdb.read_record` (`4.01 ms` cold p50) takes ~`2.0 to 2.2 ms` longer than raw
+   `soundfile` FLAC array decoding (`1.84 to 1.98 ms` cold p50 across compression levels
+   `0.0` to `1.0`), which presumably reflects WFDB `.hea` parsing, metadata handling,
+   multi-file channel assembly, and Python wrapper dispatch on top of libFLAC decode
+   (not profiled). Increasing raw FLAC compression level from `0.0` to `1.0` adds `1.06 to 1.46 ms`
    write cost for `+0.07x` (`MIMIC`: `4.2748x -> 4.3489x`) to `+0.14x` (`PTB-XL`:
    `3.3623x -> 3.5059x`) extra compression ratio at nearly unchanged cold decode speed.
 
@@ -176,13 +180,13 @@ Across all 26,799 records, decode tail latency stays tightly bounded (`p99 = 5.4
 - **Truncated / corrupt FLAC `.dat` stream:** raises explicitly on read rather than
   returning corrupted samples.
 
-## 6. Practical `wfdb` v7 API Notes Observed During Validation
+## 6. Practical `wfdb` v7 API Notes Observed at `c22b3e0`
 
-1. **Channel metadata layout (`wfdb 7.0.0`):** per-channel `adc_gain`, `baseline`, and
+1. **Channel metadata layout (`wfdb` v7 at `c22b3e0`, released in `7.1.0`):** per-channel `adc_gain`, `baseline`, and
    `units` reside on `record.metadata.channels[i].logical`, while `format` and
    `file_name` reside on `record.metadata.channels[i].storage`.
-2. **Non-standard header timestamps:** `ecg-arrhythmia 1.0.0` records carry dates like
-   `24-Mar-2021 06:33:19`, which trigger `UserWarning` in `wfdb/io/_header.py` while
+2. **Non-standard header dates:** `ecg-arrhythmia 1.0.0` records carry dates like
+   `24-Mar-2021` (not `DD/MM/YYYY`), which trigger `UserWarning` in `wfdb/io/_header.py` while
    parsing signals cleanly; callers batch-processing tens of thousands of records should
    be aware of log volume.
 3. **Explicit lead selection by `sig_name`:** `MIMIC-IV-ECG` stores `aVF` before `aVL`

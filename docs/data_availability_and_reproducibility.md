@@ -65,7 +65,7 @@ uv run pytest -v
 Note: Colab GPU runs preserve Colab's preinstalled CUDA `torch` stack and install
 additional ML packages (`peft`, `safetensors`, `wfdb@c22b3e0`, `zstandard`) via
 `scripts/colab_bootstrap.sh`, which prints exact installed package versions at startup
-(Phase 5 GPU runs executed on `PyTorch 2.16.0+cu132`, `wfdb 7.0.0`, `peft 0.22.0`).
+(Phase 5 GPU runs executed on `PyTorch 2.16.0+cu132`, `wfdb@c22b3e0` [package metadata `7.0.0`, released in `7.1.0`], `peft 0.22.0`).
 
 ```sh
 # 0. Bootstrap Colab environment and verify Gate 0 GPU parity
